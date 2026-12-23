@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html data-theme="dark"><head><meta charset="utf-8"><title>RustNav UI</title>
+<style>
+/*COMMON_CSS*/
+html,body{height:100%;overflow:hidden;user-select:none;-webkit-text-size-adjust:none}
+body{display:flex;flex-direction:column}
+#resize{position:fixed;top:0;left:0;right:0;height:4px;z-index:50;cursor:n-resize}
+#tabstrip{height:40px;flex:none;display:flex;align-items:flex-end;padding:0 0 0 8px;background:var(--frame);position:relative}
+#tabs{display:flex;align-items:flex-end;flex:0 1 auto;min-width:0;height:100%;overflow:hidden;padding-top:6px;gap:1px}
+.g-pill{height:24px;margin:0 4px 5px 4px;padding:0 9px;border-radius:7px;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#fff;background:var(--gc,#4285f4);flex:none;cursor:pointer;max-width:130px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:filter .15s}
+.g-pill:hover{filter:brightness(1.12)}
+.g-pill .gn{overflow:hidden;text-overflow:ellipsis}
+.g-pill .gc{font-size:10px;opacity:.85;padding:0 4px;border-radius:6px;background:rgba(0,0,0,.22)}
+.tab.grouped{border-top:2px solid var(--gc,var(--accent))}
+.tab.frozen .ttl{opacity:.68}
+.tab .fz{width:13px;height:13px;display:inline-flex;align-items:center;justify-content:center;color:var(--accent);flex:none;opacity:.85}
+.tab{position:relative;height:34px;flex:0 1 240px;min-width:48px;max-width:240px;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;border-radius:10px 10px 0 0;color:var(--muted);cursor:default}
+.tab:hover{background:var(--tab-hover);color:var(--text)}
+.tab.active{background:var(--tab-active);color:var(--text);z-index:2}
+.tab.active::before,.tab.active::after{content:"";position:absolute;bottom:0;width:10px;height:10px;background:radial-gradient(circle at 0 0,transparent 10px,var(--tab-active) 10.5px)}
+.tab.active::before{left:-10px;background:radial-gradient(circle at 0 0,transparent 9.5px,var(--tab-active) 10px)}
+.tab.active::after{right:-10px;background:radial-gradient(circle at 100% 0,transparent 9.5px,var(--tab-active) 10px)}
+.tab:not(.active):not(:hover)+.tab:not(.active):not(:hover)::before{content:"";position:absolute;left:-1px;top:9px;height:18px;width:1px;background:var(--border)}
+.tab .fav{width:16px;height:16px;flex:none;border-radius:3px;object-fit:contain}
+.tab .ttl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent)}
+.tab .x{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--muted)}
+.tab .x *{pointer-events:none}
+.tab .ficon{width:16px;height:16px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.tab.active .ficon{color:var(--text)}
+.tab .pv{display:inline-flex;vertical-align:-3px;margin-right:4px}
+.tab .x:hover{background:var(--hover);color:var(--text)}
+.tab.priv .ttl{font-style:italic}
+.tab.dragging{opacity:.5}
+.spin{width:14px;height:14px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+#newtab{margin:0 0 4px 4px;width:28px;height:28px;color:var(--text);flex:none}
+#drag{flex:1;height:100%}
+#winctl{display:flex;height:100%;align-self:flex-start}
+#winctl button{width:46px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--text)}
+#winctl button:hover{background:var(--hover)}
+#winctl button.close:hover{background:#e81123;color:#fff}
+#winctl svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.1}
+#toolbar{height:44px;flex:none;display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--toolbar)}
+#omni{flex:1;height:34px;display:flex;align-items:center;gap:4px;background:var(--omni);border-radius:17px;padding:0 4px 0 6px;margin:0 6px;min-width:120px;border:2px solid transparent}
+#omni.focus{background:var(--omni-focus);border-color:var(--accent)}
+#omni input{flex:1;background:none;border:0;padding:0 4px;height:100%;font-size:14px;min-width:40px}
+#omni .site{width:26px;height:26px}
+#omni .site svg{width:14px;height:14px}
+#cws{display:none;background:var(--accent);color:var(--accent-text);border-radius:14px;padding:4px 12px;font-weight:600;font-size:12px;white-space:nowrap}
+#exts{display:flex;align-items:center}
+#exts img{width:18px;height:18px}
+#aibtn.on{background:var(--accent);color:var(--accent-text)}
+#aibtn.run{animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 4px rgba(138,180,248,.35)}}
+#dlbtn{display:none}
+#dlbtn.on{display:inline-flex;color:var(--accent)}
+#pwbtn{display:none;color:var(--accent)}
+#bmbar{height:34px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--toolbar);border-bottom:1px solid var(--border);overflow:hidden}
+#restorebar{height:36px;flex:none;box-sizing:border-box;display:none;align-items:center;gap:10px;padding:0 12px;background:color-mix(in srgb,var(--accent) 16%,var(--toolbar));border-bottom:1px solid var(--border);font-size:12px}
+#restorebar.on{display:flex}
+#restorebar .rt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
+#restorebar .btn{padding:3px 12px;font-size:12px;border-radius:12px}
+#bmitems{flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:4px;overflow:hidden;position:relative}
+#bmempty{font-size:12px;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+#bmmore{width:26px;height:26px;display:none;border-radius:13px;flex:none;align-items:center;justify-content:center;color:var(--text)}
+#bmmore.on{display:inline-flex}
+#bmmore:hover{background:var(--hover)}
+.bm{position:relative;display:inline-flex;align-items:center;gap:6px;height:26px;line-height:26px;padding:0 10px 0 8px;border-radius:13px;max-width:170px;min-width:0;flex:0 0 auto;white-space:nowrap;overflow:hidden;font-size:12px;color:var(--text);box-sizing:border-box}
+.bm:hover,.bm.open{background:var(--hover)}
+.bm img{width:15px;height:15px;flex:none;border-radius:2px;object-fit:contain}
+.bm i[data-icon]{width:15px;height:15px;color:var(--muted);flex:none}
+.bm.folder i[data-icon]{color:var(--text)}
+.bm span{overflow:hidden;text-overflow:ellipsis;min-width:0;display:block}
+.bm.icononly{padding:0 6px}
+.bm.drop-in{background:var(--hover);box-shadow:inset 0 0 0 2px var(--accent)}
+.bm.drop-before::before,.bm.drop-after::after{content:"";position:absolute;top:4px;bottom:4px;width:2px;border-radius:2px;background:var(--accent)}
+.bm.drop-before::before{left:-2px}.bm.drop-after::after{right:-2px}
+.bm.dragging{opacity:.45}
+/* ---- Liquid Glass pour la barre Chrome */
+:root[data-glass=on] #tabstrip{
+  background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 22%,var(--frame)) 0%,var(--frame) 50%,color-mix(in srgb,var(--accent) 16%,var(--frame)) 100%)!important;
+}
+:root[data-glass=on] #toolbar,
+:root[data-glass=on] #bmbar,
+:root[data-glass=on] .tab.active{
+  background:var(--g-surface-strong);
+  background-image:var(--g-spec);
+  backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));
+}
+:root[data-glass=on] #bmbar{border-bottom-color:var(--g-edge)}
+:root[data-glass=on] #omni{
+  background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .65));
+  border-color:var(--g-edge);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--g-glow) * .8));
+}
+:root[data-glass=on] #omni.focus{border-color:var(--accent)}
+:root[data-glass=on] .bm{
+  background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .35));
+  border:1px solid transparent;
+}
+:root[data-glass=on] .bm:hover{
+  background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .68));
+  border-color:var(--g-edge);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--g-glow) * .9));
+}
+#toast{position:fixed;right:12px;bottom:3px;background:var(--accent);color:var(--accent-text);padding:3px 14px;border-radius:12px;font-size:12px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#toast.show{opacity:1}
+#upd{position:fixed;right:12px;bottom:2px;display:none;align-items:center;gap:8px;background:var(--accent);color:var(--accent-text);padding:2px 4px 2px 12px;border-radius:12px;font-size:12px;font-weight:600;z-index:61;max-width:80%;white-space:nowrap}
+#upd.show{display:flex}
+#upd button{border:0;border-radius:10px;padding:2px 10px;font:inherit;cursor:pointer;background:var(--accent-text);color:var(--accent)}
+#upd #updx{background:transparent;color:inherit;padding:2px 6px}
+body.nobar #bmbar{display:none}
+body.max #resize{display:none}
+body.priv #tabstrip{background:#3c3247 !important}
+/* ---- Design : onglets flottants, coins doux */
+#tabs{align-items:center;gap:4px;padding:5px 0 1px}
+.tab{width:220px;flex-basis:220px;height:32px;border-radius:10px;padding:0 6px 0 11px;transition:background .15s,color .15s}
+.tab.active{box-shadow:0 1px 3px rgba(0,0,0,.22),inset 0 0 0 1px var(--line)}
+.tab.active::before,.tab.active::after{display:none}
+.tab:not(.active):not(:hover)+.tab:not(.active):not(:hover)::before{left:-3px;top:8px;height:16px;background:var(--line)}
+.tab.grouped{border-top:0;box-shadow:inset 0 -2px 0 var(--gc,var(--accent))}
+.tab .x{border-radius:7px}
+.tab:not(.active):not(:hover) .x{opacity:.55}
+#newtab{margin:0 0 0 4px;align-self:center}
+#winctl button{height:40px}
+#toolbar{gap:3px;padding:0 8px;border-top:1px solid var(--line)}
+#omni{border-radius:12px;border:1px solid var(--line);height:34px;transition:background .15s,border-color .15s,box-shadow .15s}
+#omni:hover{border-color:var(--border)}
+#omni.focus{background:var(--omni-focus);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+#omni input,#omni input:focus{box-shadow:none}
+#omni .icon-btn{width:27px;height:27px;border-radius:8px}
+#bmbar{border-bottom-color:var(--line);gap:2px}
+.bm{border-radius:8px;transition:background .12s}
+#bmmore{border-radius:8px}
+#cws,#toast,#upd{border-radius:9px}
+</style></head>
+<body>
+<div id="resize"></div>
+<div id="tabstrip">
+  <div id="tabs"></div>
+  <button id="newtab" class="icon-btn" title="Nouvel onglet (Ctrl+T)"><i data-icon="plus" data-size="18"></i></button>
+  <div id="drag"></div>
+  <div id="winctl">
+    <button id="wmin" title="Réduire"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+    <button id="wmax" title="Agrandir"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+    <button id="wclose" class="close" title="Fermer"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+  </div>
+</div>
+<div id="toolbar">
+  <button class="icon-btn" id="back" title="Précédente (Alt+Gauche)"><i data-icon="back" data-size="18"></i></button>
+  <button class="icon-btn" id="fwd" title="Suivante (Alt+Droite)"><i data-icon="forward" data-size="18"></i></button>
+  <button class="icon-btn" id="reload" title="Actualiser (F5)"><i data-icon="reload" data-size="18"></i></button>
+  <button class="icon-btn" id="home" title="Accueil"><i data-icon="home" data-size="18"></i></button>
+  <div id="omni">
+    <button class="icon-btn site" id="site" title="Informations sur le site" draggable="true"><i id="siteicon" data-icon="search" data-size="15"></i></button>
+    <input id="url" spellcheck="false" autocomplete="off" placeholder="Effectuez une recherche sur Google ou saisissez une URL">
+    <button id="cws" title="Installer cette extension du Chrome Web Store">Ajouter à RustNav</button>
+    <button class="icon-btn" id="pwbtn" title="Enregistrer le mot de passe"><i data-icon="key" data-size="17"></i></button>
+    <button class="icon-btn" id="star" title="Ajouter aux favoris (Ctrl+D)"><i id="staricon" data-icon="star" data-size="17"></i></button>
+  </div>
+  <div id="exts"></div>
+  <button class="icon-btn" id="adbtn" title="Bloqueur de publicités"><i id="adicon" data-icon="shield" data-size="18"></i></button>
+  <button class="icon-btn" id="puzzle" title="Extensions"><i data-icon="puzzle" data-size="18"></i></button>
+  <button class="icon-btn" id="aibtn" title="Assistant IA (Ctrl+Maj+A)"><i data-icon="sparkle" data-size="18"></i></button>
+  <button class="icon-btn" id="dlbtn" title="Téléchargements (Ctrl+J)"><i data-icon="download" data-size="18"></i></button>
+  <button class="icon-btn" id="menu" title="Personnaliser et contrôler RustNav"><i data-icon="menu" data-size="18"></i></button>
+</div>
+<div id="bmbar"><div id="bmitems"></div><span id="bmempty" class="muted">Pour accéder rapidement à vos favoris, ajoutez-les à cette barre (Ctrl+D).</span><button id="bmmore" class="icon-btn" title="Autres favoris de la barre"><i data-icon="chevrons-right" data-size="16"></i></button></div>
+<div id="restorebar"><div class="rt"><i data-icon="archive" data-size="15"></i><span id="rtxt">RustNav s'est fermé brusquement — restaurer les onglets ?</span></div><button class="btn primary" id="r_go">Restaurer</button><button class="btn" id="r_hist">Points de restauration</button><button class="icon-btn" id="r_x" style="width:24px;height:24px" title="Ignorer"><i data-icon="x" data-size="14"></i></button></div>
+<div id="toast"></div>
+<div id="upd"><span id="updt"></span><button id="updb"></button><button id="updx" title="Plus tard"><i data-icon="x" data-size="14"></i></button></div>
+<script>
+/*COMMON_JS*/
+const $ = (s) => document.querySelector(s);
+let S = { tabs: [], active: 0, bar: [] };
+let popupKind = '';
+let suggest = { items: [], sel: -1, text: '' };
+let editing = false;
+
+const isInternal = (u) => /^(rnav:|http:\/\/rnav\.localhost\/)/.test(u || '');
+function iconEl(name, size) { const i = document.createElement('i'); i.setAttribute('data-icon', name); i.setAttribute('data-size', size || 16); i.className = 'ficon'; return i; }
+
+/** Icône d'un onglet ou d'un favori : favicon du site, sinon icône SVG monochrome. */
+function favEl(url, icon, cls) {
+  if (!url && !icon) return iconEl('rnav');
+  if (isInternal(url)) return iconEl(rn.pageIcon(url));
+  const src = icon || rn.favicon(url);
+  if (!src) return iconEl('globe');
+  const img = document.createElement('img');
+  if (cls) img.className = cls;
+  img.src = src;
+  img.onerror = () => { const fb = rn.favicon(url); if (fb && img.getAttribute('src') !== fb && !img.dataset.f) { img.dataset.f = 1; img.src = fb; } else { img.onerror = null; img.src = rn.letterIcon(url); } };
+  return img;
+}
+
+function rect(el) { const r = el.getBoundingClientRect(); return { x: r.left, y: r.bottom, w: r.width, h: r.height, r: r.right }; }
+
+function openPopup(kind, x, y, w, h, data) {
+  if (popupKind === kind && kind !== 'suggest') { rn.post({ cmd: 'popup_close' }); popupKind = ''; return; }
+  popupKind = kind;
+  rn.post({ cmd: 'popup', kind, x, y, w, h, data: data || null });
+}
+/** Hauteur d'un menu pop-up : n éléments + s séparateurs. */
+const menuH = (n, s) => 16 + 32 * n + 13 * s;
+const activeTitle = () => { const t = (S.tabs || []).find((x) => x.id === S.active); return t ? t.title || '' : ''; };
+
+const GCOL = { blue: '#3b82f6', red: '#ef4444', green: '#10b981', yellow: '#eab308', purple: '#a855f7', pink: '#ec4899', cyan: '#06b6d4', orange: '#f97316', grey: '#6b7280' };
+
+function renderTabs() {
+  const box = $('#tabs');
+  box.innerHTML = '';
+  const groupsById = Object.fromEntries((S.groups || []).map((g) => [g.id, g]));
+  const renderedGroups = new Set();
+
+  const addGroupPill = (g) => {
+    const cnt = (S.tabs || []).filter((x) => x.group_id === g.id).length;
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'g-pill';
+    pill.style.setProperty('--gc', GCOL[g.color] || GCOL.blue);
+    pill.title = g.name + ' (' + cnt + ' onglet(s)) — Clic : ' + (g.collapsed ? 'déplier' : 'réduire et geler la RAM') + ' · Clic droit : options';
+    pill.innerHTML = '<span class="gn"></span><span class="gc">' + cnt + '</span>';
+    pill.querySelector('.gn').textContent = g.name;
+    pill.onclick = () => rn.call('group_update', { id: g.id, collapsed: !g.collapsed });
+    pill.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openPopup('groupmenu', e.clientX, e.clientY, 260, menuH(5, 1), { group: g, count: cnt, _ww: innerWidth });
+    };
+    box.appendChild(pill);
+  };
+
+  S.tabs.forEach((t, i) => {
+    const g = t.group_id ? groupsById[t.group_id] : null;
+    if (g && !renderedGroups.has(g.id)) {
+      renderedGroups.add(g.id);
+      addGroupPill(g);
+    }
+    if (g && g.collapsed && t.id !== S.active) return;
+
+    const el = document.createElement('div');
+    el.className = 'tab' + (t.id === S.active ? ' active' : '') + (t.private ? ' priv' : '') + (g ? ' grouped' : '') + (t.frozen ? ' frozen' : '');
+    if (g) el.style.setProperty('--gc', GCOL[g.color] || GCOL.blue);
+    el.title = (t.title || '') + (t.frozen ? ' [Gelé — RAM libérée]' : '') + (t.url ? '\n' + t.url : '');
+    el.draggable = true;
+    el.innerHTML = (t.loading ? '<div class="spin"></div>' : '') + (t.frozen ? '<span class="fz" title="Gelé (cliquez pour dégeler)">' + rn.icon('snowflake', 12) + '</span>' : '') + '<div class="ttl"></div><div class="x" title="Fermer (Ctrl+W)">' + rn.icon('x', 14) + '</div>';
+    if (!t.loading) el.insertBefore(favEl(t.url, t.icon, 'fav'), el.firstChild);
+    const ttl = el.querySelector('.ttl');
+    if (t.private) ttl.innerHTML = '<span class="pv">' + rn.icon('incognito', 14) + '</span>';
+    ttl.appendChild(document.createTextNode(t.title || t.url || 'Nouvel onglet'));
+    el.onmousedown = (e) => {
+      if (e.button === 1) { e.preventDefault(); rn.post({ cmd: 'close_tab', id: t.id }); return; }
+      if (e.button === 0 && !e.target.closest('.x')) rn.post({ cmd: 'activate', id: t.id });
+    };
+    el.querySelector('.x').onclick = (e) => { e.stopPropagation(); rn.post({ cmd: 'close_tab', id: t.id }); };
+    el.oncontextmenu = (e) => {
+      e.preventDefault();
+      const gs = S.groups || [];
+      const n = 7 + (t.group_id ? 1 : 0) + Math.min(gs.length, 6);
+      openPopup('tabmenu', e.clientX, e.clientY, 275, Math.min(460, menuH(n, 2)), { id: t.id, frozen: !!t.frozen, private: !!t.private, group_id: t.group_id || '', groups: gs, _ww: innerWidth });
+    };
+    el.ondragstart = (e) => { e.dataTransfer.setData('text/tab', String(t.id)); if (t.url) { e.dataTransfer.setData('text/uri-list', t.url); e.dataTransfer.setData('text/x-title', t.title || ''); } el.classList.add('dragging'); };
+    el.ondragend = () => el.classList.remove('dragging');
+    el.ondragover = (e) => e.preventDefault();
+    el.ondrop = (e) => { e.preventDefault(); const id = +e.dataTransfer.getData('text/tab'); if (id) rn.post({ cmd: 'move_tab', id, index: i }); };
+    box.appendChild(el);
+  });
+
+  // Groupes permanents vides (créés sans onglet ouvert)
+  (S.groups || []).forEach((g) => { if (!renderedGroups.has(g.id)) addGroupPill(g); });
+}
+
+// ---------------------------------------------------------------- Barre de favoris
+let barKey = null, barHidden = [], dragBm = 0;
+const popupOrigin = (x, y) => ({ _x: x, _y: y, _ww: innerWidth, url: S.url || '', title: activeTitle() });
+function clearDrop() { document.querySelectorAll('.bm.drop-in,.bm.drop-before,.bm.drop-after').forEach((x) => x.classList.remove('drop-in', 'drop-before', 'drop-after')); }
+function dropZone(e, el, folder) {
+  const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+  if (folder && x > 0.25 && x < 0.75) return 'in';
+  return x < 0.5 ? 'before' : 'after';
+}
+function droppedUrl(dt) {
+  const u = (dt.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#')) || (dt.getData('text/plain') || '').trim();
+  return /^(https?:\/\/|rnav:\/\/)/i.test(u) ? u : '';
+}
+/** Dépose (réordonne / range dans un dossier / ajoute une URL glissée). index = position dans la barre. */
+async function dropOnBar(dt, index, folderId) {
+  const id = +dt.getData('text/bm') || dragBm;
+  if (id) {
+    if (folderId) { if (folderId !== id) rn.call('bookmark_move', { id, parent: folderId }); return; }
+    const src = (S.bar || []).findIndex((x) => x.id === id);
+    let idx = index;
+    if (src >= 0 && src < idx) idx--;
+    if (src === idx) return;
+    rn.call('bookmark_move', { id, parent: 0, index: idx });
+    return;
+  }
+  const url = droppedUrl(dt);
+  if (!url) return;
+  const title = dt.getData('text/x-title') || rn.host(url);
+  const nid = await rn.call('bookmark_add', { parent: folderId || 0, title, url });
+  if (!folderId && nid && index < (S.bar || []).length) rn.call('bookmark_move', { id: nid, parent: 0, index });
+}
+function bmEl(b, i) {
+  const el = document.createElement('button');
+  el.className = 'bm' + (b.url ? '' : ' folder');
+  el.title = b.url ? (b.title ? b.title + '\n' : '') + b.url : b.title;
+  el.appendChild(b.url ? favEl(b.url) : iconEl('folder'));
+  if (b.title || !b.url) { const sp = document.createElement('span'); sp.textContent = b.title || 'Sans titre'; el.appendChild(sp); }
+  else el.classList.add('icononly');
+  el.draggable = true;
+  el.ondragstart = (e) => {
+    dragBm = b.id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/bm', String(b.id));
+    if (b.url) { e.dataTransfer.setData('text/uri-list', b.url); e.dataTransfer.setData('text/plain', b.url); }
+    setTimeout(() => el.classList.add('dragging'), 0);
+  };
+  el.ondragend = () => { dragBm = 0; el.classList.remove('dragging'); clearDrop(); };
+  el.ondragover = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const z = dropZone(e, el, !b.url);
+    if (!el.classList.contains('drop-' + z)) { clearDrop(); el.classList.add('drop-' + z); }
+  };
+  el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-in', 'drop-before', 'drop-after'); };
+  el.ondrop = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const z = dropZone(e, el, !b.url); clearDrop();
+    dropOnBar(e.dataTransfer, i + (z === 'after' ? 1 : 0), z === 'in' ? b.id : 0);
+  };
+  el.onmousedown = (e) => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    if (b.url) rn.post({ cmd: 'open_url', url: b.url, new_tab: true });
+  };
+  el.onclick = (e) => {
+    if (b.url) { rn.post({ cmd: 'open_url', url: b.url, new_tab: e.ctrlKey }); return; }
+    const r = rect(el);
+    const n = (b.children || []).length, links = (b.children || []).filter((x) => x.url).length;
+    openPopup('folder', r.x, r.y + 2, 300, Math.min(440, 18 + 32 * Math.max(1, n) + (links > 1 ? 45 : 0)), Object.assign(popupOrigin(r.x, r.y + 2), { id: b.id }));
+  };
+  el.oncontextmenu = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const h = b.url ? menuH(9, 3) : menuH(7, 2);
+    popupKind = '';
+    openPopup('bmmenu', e.clientX, e.clientY, 300, h, Object.assign(popupOrigin(e.clientX, e.clientY), { b, parent: 0, index: i, bar: true }));
+  };
+  return el;
+}
+function layoutBar() {
+  const bar = $('#bmbar'), box = $('#bmitems'), more = $('#bmmore');
+  if (!bar || !box || document.body.classList.contains('nobar')) return;
+  const items = [...box.children];
+  items.forEach((x) => (x.style.display = ''));
+  more.classList.remove('on');
+  barHidden = [];
+  if (!items.length) return;
+  const gap = 4;
+  const boxW = box.getBoundingClientRect().width;
+  if (boxW <= 10) return;
+  const widths = items.map((x) => Math.ceil(x.getBoundingClientRect().width));
+  const total = widths.reduce((a, w, i) => a + w + (i > 0 ? gap : 0), 0);
+  if (total <= boxW - 1) return;
+  more.classList.add('on');
+  const avail = Math.max(0, box.getBoundingClientRect().width - 2);
+  let used = 0;
+  items.forEach((x, i) => {
+    const need = widths[i] + (used > 0 ? gap : 0);
+    if (used + need <= avail) {
+      used += need;
+    } else {
+      x.style.display = 'none';
+      if (S.bar && S.bar[i]) barHidden.push(S.bar[i].id);
+    }
+  });
+}
+function renderBar() {
+  const key = JSON.stringify(S.bar || []);
+  if (key !== barKey) {
+    barKey = key;
+    const box = $('#bmitems');
+    box.innerHTML = '';
+    (S.bar || []).forEach((b, i) => box.appendChild(bmEl(b, i)));
+    $('#bmempty').style.display = (S.bar || []).length ? 'none' : '';
+    $('#bmitems').style.display = (S.bar || []).length ? '' : 'none';
+  }
+  layoutBar();
+  requestAnimationFrame(layoutBar);
+}
+// Mesure réelle de l'interface : la fenêtre réserve la hauteur en conséquence (rien n'est rogné).
+let dprSent = 0;
+function sendMetrics() { if (devicePixelRatio !== dprSent) { dprSent = devicePixelRatio; rn.post({ cmd: 'chrome_metrics', dpr: dprSent }); } }
+window.addEventListener('resize', sendMetrics);
+sendMetrics();
+if (window.ResizeObserver) new ResizeObserver(() => { if (S.show_bar) layoutBar(); }).observe($('#bmbar'));
+window.addEventListener('resize', () => { if (S.show_bar) layoutBar(); });
+
+function render() {
+  rn.theme(S.theme);
+  if (S.glass) rn.glass(S.glass);
+  document.body.classList.toggle('nobar', !S.show_bar);
+  document.body.classList.toggle('max', !!S.maximized);
+  document.body.classList.toggle('priv', !!S.private);
+  renderTabs();
+  renderBar();
+  const cr = S.crash_restore;
+  const rb = $('#restorebar');
+  rb.classList.toggle('on', !!cr);
+  if (cr) $('#rtxt').textContent = 'RustNav s\'est fermé brusquement — restaurer les ' + cr.count + ' onglet(s) précédent(s) ?';
+  $('#back').disabled = !S.can_back;
+  $('#fwd').disabled = !S.can_fwd;
+  $('#home').style.display = S.show_home ? '' : 'none';
+  $('#reload i').setAttribute('data-icon', S.loading ? 'x' : 'reload');
+  $('#reload').title = S.loading ? 'Arrêter le chargement' : 'Actualiser (F5)';
+  if (!editing) $('#url').value = S.url || '';
+  $('#siteicon').setAttribute('data-icon', !S.url ? 'search' : S.internal ? 'rnav' : S.secure ? 'lock' : 'warning');
+  $('#staricon').setAttribute('data-icon', S.bookmarked ? 'star-filled' : 'star');
+  $('#star').style.color = S.bookmarked ? 'var(--accent)' : '';
+  $('#star').title = S.bookmarked ? 'Modifier ce favori (Ctrl+D)' : 'Ajouter aux favoris (Ctrl+D)';
+  $('#star').style.display = S.url ? '' : 'none';
+  $('#cws').style.display = S.cws_id ? 'inline-block' : 'none';
+  $('#pwbtn').style.display = S.pw_pending ? 'inline-flex' : 'none';
+  $('#aibtn').style.display = S.ai_enabled ? '' : 'none';
+  $('#aibtn').classList.toggle('on', !!S.ai_open);
+  $('#aibtn').classList.toggle('run', !!S.agent_running);
+  $('#dlbtn').classList.toggle('on', !!S.downloads_active);
+  const ad = S.adblock || {};
+  $('#adbtn').style.display = ad.supported ? '' : 'none';
+  $('#adicon').setAttribute('data-icon', ad.enabled ? 'shield' : 'shield-off');
+  $('#adbtn').classList.toggle('on', !!(ad.enabled && ad.installed));
+  $('#adbtn').style.opacity = ad.busy ? '.5' : '';
+  $('#adbtn').title = ad.busy ? 'Bloqueur de publicités : installation…' : ad.error ? 'Bloqueur de publicités : ' + ad.error
+    : ad.enabled ? 'Bloqueur de publicités activé (uBlock Origin Lite) — cliquer pour désactiver' : 'Bloqueur de publicités désactivé — cliquer pour activer';
+  const ex = $('#exts');
+  ex.innerHTML = '';
+  (S.extensions || []).forEach((e) => {
+    const b = document.createElement('button');
+    b.className = 'icon-btn'; b.title = e.name;
+    b.innerHTML = e.icon ? '<img>' : rn.icon('puzzle', 18);
+    if (e.icon) b.querySelector('img').src = e.icon;
+    b.onclick = () => { const r = rect(b); if (e.popup) openPopup('extpopup', r.r - 380, r.y + 4, 380, 560, { id: e.id }); else rn.post({ cmd: 'open_internal', page: 'extensions' }); };
+    ex.appendChild(b);
+  });
+}
+
+rn.handlers.state = (m) => { S = m; render(); };
+rn.handlers.adblock = (m) => { S.adblock = m; render(); };
+rn.handlers.popup_closed = () => { setTimeout(() => { popupKind = ''; }, 150); };
+let toastT;
+rn.handlers.toast = (m) => { const t = $('#toast'); t.textContent = m.text; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3500); };
+rn.handlers.update = (m) => {
+  $('#updt').textContent = m.text;
+  const b = $('#updb');
+  b.textContent = m.state === 'ready' ? 'Redémarrer pour mettre à jour' : 'Télécharger';
+  b.onclick = () => { if (m.state === 'ready') rn.post({ cmd: 'update_restart' }); else rn.post({ cmd: 'open_url', url: m.url, new_tab: true }); $('#upd').classList.remove('show'); };
+  $('#upd').classList.add('show');
+};
+$('#updx').onclick = () => $('#upd').classList.remove('show');
+rn.focusOmnibox = () => { const u = $('#url'); u.focus(); u.select(); };
+rn.openStar = () => { const r = rect($('#star')); openPopup('bookmark', r.r - 360, r.y + 6, 360, 262, { _x: r.r - 360, _y: r.y + 6, _ww: innerWidth }); };
+rn.openSavePw = () => { const r = rect($('#pwbtn')); popupKind = ''; openPopup('savepw', r.r - 360, r.y + 6, 360, 230); };
+rn.confirmInstall = (id) => { const r = rect($('#cws')); popupKind = ''; openPopup('cws', Math.max(0, r.r - 380), r.y + 6, 380, 180, { id }); };
+
+// ---- Omnibox
+const url = $('#url');
+function closeSuggest() { suggest = { items: [], sel: -1, text: '' }; if (popupKind === 'suggest') { rn.post({ cmd: 'popup_close' }); popupKind = ''; } }
+function showSuggest() {
+  const o = $('#omni').getBoundingClientRect();
+  const items = [{ kind: 'search', title: suggest.text, url: '' }].concat(suggest.items);
+  popupKind = 'suggest';
+  rn.post({ cmd: 'popup', kind: 'suggest', x: o.left, y: o.bottom + 2, w: o.width, h: 12 + items.length * 36, data: { items, sel: suggest.sel } });
+}
+url.addEventListener('mousedown', (e) => { if (document.activeElement !== url) { e.preventDefault(); url.focus(); } });
+url.addEventListener('focus', () => { editing = true; $('#omni').classList.add('focus'); url.select(); });
+url.addEventListener('blur', () => { editing = false; $('#omni').classList.remove('focus'); setTimeout(closeSuggest, 120); url.value = S.url || ''; });
+url.addEventListener('input', async () => {
+  const text = url.value;
+  suggest.text = text; suggest.sel = -1;
+  if (!text.trim()) { closeSuggest(); return; }
+  const items = await rn.call('suggest', { text });
+  if (url.value !== text) return;
+  suggest.items = items || [];
+  showSuggest();
+});
+url.addEventListener('keydown', (e) => {
+  const n = suggest.items.length + 1;
+  if (e.key === 'ArrowDown' && suggest.text) { e.preventDefault(); suggest.sel = (suggest.sel + 1) % n; pick(); showSuggest(); }
+  else if (e.key === 'ArrowUp' && suggest.text) { e.preventDefault(); suggest.sel = (suggest.sel - 1 + n) % n; pick(); showSuggest(); }
+  else if (e.key === 'Enter') {
+    e.preventDefault();
+    const text = url.value;
+    closeSuggest();
+    editing = false;
+    rn.post({ cmd: 'navigate', text, new_tab: e.altKey });
+    url.blur();
+  } else if (e.key === 'Escape') { closeSuggest(); url.value = S.url || ''; url.select(); }
+});
+function pick() { const it = suggest.sel <= 0 ? null : suggest.items[suggest.sel - 1]; url.value = it ? it.url : suggest.text; }
+
+// ---- Boutons
+$('#back').onclick = () => rn.post({ cmd: 'back' });
+$('#fwd').onclick = () => rn.post({ cmd: 'forward' });
+$('#reload').onclick = () => rn.post({ cmd: S.loading ? 'stop' : 'reload' });
+$('#home').onclick = () => rn.post({ cmd: 'home' });
+$('#newtab').onclick = () => rn.post({ cmd: 'new_tab' });
+$('#star').onclick = () => rn.openStar();
+$('#pwbtn').onclick = () => rn.openSavePw();
+$('#cws').onclick = () => rn.confirmInstall(S.cws_id);
+$('#site').onclick = () => { const r = rect($('#site')); openPopup('siteinfo', r.x, r.y + 8, 320, 170, { url: S.url, secure: S.secure }); };
+$('#adbtn').onclick = () => { if (!(S.adblock || {}).busy) rn.post({ cmd: 'adblock_toggle' }); };
+$('#puzzle').onclick = () => { const r = rect($('#puzzle')); openPopup('extmenu', r.r - 340, r.y + 6, 340, 380); };
+$('#aibtn').onclick = () => { const r = rect($('#aibtn')); openPopup('aimenu', r.r - 348, r.y + 6, 348, 340, { open: S.ai_open, running: S.agent_running, model: S.ai_model || '', provider: S.ai_provider || '' }); };
+$('#dlbtn').onclick = () => rn.post({ cmd: 'open_internal', page: 'downloads' });
+$('#r_go').onclick = () => rn.call('session_restore_crash');
+$('#r_hist').onclick = () => rn.post({ cmd: 'open_internal', page: 'sessions' });
+$('#r_x').onclick = () => rn.call('session_dismiss_crash');
+window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+$('#menu').onclick = () => { const r = rect($('#menu')); openPopup('menu', r.r - 360, r.y + 6, 360, S.update ? 682 : 638, { private: S.private, update: S.update }); };
+$('#wmin').onclick = () => rn.post({ cmd: 'win_min' });
+$('#wmax').onclick = () => rn.post({ cmd: 'win_max' });
+$('#wclose').onclick = () => rn.post({ cmd: 'win_close' });
+$('#drag').onmousedown = (e) => { if (e.button === 0 && e.detail === 1) rn.post({ cmd: 'drag' }); };
+$('#drag').ondblclick = () => rn.post({ cmd: 'win_max' });
+$('#tabs').addEventListener('mousedown', (e) => { if (e.target.id === 'tabs' && e.button === 0) rn.post({ cmd: 'drag' }); });
+$('#tabs').addEventListener('dblclick', (e) => { if (e.target.id === 'tabs') rn.post({ cmd: 'win_max' }); });
+$('#tabstrip').addEventListener('dblclick', (e) => { if (e.target.id === 'tabstrip') rn.post({ cmd: 'win_max' }); });
+$('#tabstrip').addEventListener('mousedown', (e) => { if (e.target.id === 'tabstrip' && e.button === 0) rn.post({ cmd: 'drag' }); });
+$('#resize').onmousedown = (e) => { const w = innerWidth; rn.post({ cmd: 'resize_drag', dir: e.clientX < 12 ? 'nw' : e.clientX > w - 12 ? 'ne' : 'n' }); };
+$('#bmbar').addEventListener('dblclick', (e) => { if (e.target.id === 'bmbar' || e.target.id === 'bmitems') rn.post({ cmd: 'focus_content' }); });
+$('#bmbar').ondragover = (e) => e.preventDefault();
+$('#bmbar').ondrop = (e) => { e.preventDefault(); clearDrop(); dropOnBar(e.dataTransfer, (S.bar || []).length, 0); };
+$('#bmbar').oncontextmenu = (e) => {
+  if (e.target.closest('.bm')) return;
+  e.preventDefault();
+  popupKind = '';
+  openPopup('bmmenu', e.clientX, e.clientY, 300, menuH(4, 1), Object.assign(popupOrigin(e.clientX, e.clientY), { b: null, parent: 0, index: (S.bar || []).length, bar: true }));
+};
+$('#bmmore').onclick = () => {
+  const r = rect($('#bmmore'));
+  openPopup('folder', r.r - 300, r.y + 2, 300, Math.min(440, 18 + 32 * Math.max(1, barHidden.length)), Object.assign(popupOrigin(r.r - 300, r.y + 2), { ids: barHidden.slice() }));
+};
+$('#site').ondragstart = (e) => { if (!S.url) { e.preventDefault(); return; } e.dataTransfer.setData('text/uri-list', S.url); e.dataTransfer.setData('text/plain', S.url); e.dataTransfer.setData('text/x-title', activeTitle()); };
+document.addEventListener('mousedown', (e) => {
+  // clic hors du bouton ayant ouvert le pop-up : fermeture
+  if (popupKind && popupKind !== 'suggest' && !e.target.closest('#menu,#puzzle,#aibtn,#star,#pwbtn,#site,#cws,.bm,#bmmore,#exts')) { rn.post({ cmd: 'popup_close' }); }
+});
+document.addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+rn.post({ cmd: 'ready' });
+</script>
+</body></html>

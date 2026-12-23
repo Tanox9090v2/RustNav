@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.6.0 — première version publique / first public release
+
+- Édition locale : compte, synchronisation et cloud retirés / Local edition: account, sync and cloud removed
+- Interface en français, anglais, espagnol et allemand / UI in French, English, Spanish and German
+
+## Versions précédentes (développement) / Earlier development versions
+
+- **0.5.3** Import depuis Floorp, Zen, LibreWolf, Waterfox / Import from Floorp, Zen, LibreWolf, Waterfox
+- **0.5.2** Import de favoris HTML, message clair si un antivirus bloque un profil / HTML bookmark import, clear antivirus message
+- **0.5.1** Nouveau design / New design
+- **0.5.0** Import d'autres navigateurs, chiffrement AES-256, code Windows, SmartScreen, passkeys / Browser import, AES-256 encryption, Windows PIN, SmartScreen, passkeys
+- **0.4.2** Favicons, couleur libre du navigateur / Favicons, custom browser color
+- **0.4.1** Fermer le dernier onglet quitte / Closing the last tab quits
+- **0.2.1 – 0.4.0** Onglets, favoris, historique, mots de passe, extensions, assistant IA / Tabs, bookmarks, history, passwords, extensions, AI assistant

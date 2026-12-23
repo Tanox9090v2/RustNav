@@ -1,0 +1,8 @@
+/target
+/installer/target
+/dist
+*.env
+*.key
+*.pfx
+*.pdb
+*.exe

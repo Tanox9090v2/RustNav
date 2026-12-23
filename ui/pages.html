@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html data-theme="dark"><head><meta charset="utf-8"><title>RustNav</title>
+<style>
+/*COMMON_CSS*/
+body{background:var(--frame);min-height:100vh}
+.wrap{display:flex;min-height:100vh}
+nav{width:256px;flex:none;padding:14px 0;position:sticky;top:0;height:100vh;overflow:auto}
+nav .brand{display:flex;align-items:center;gap:10px;font-size:20px;padding:6px 24px 18px}
+nav .brand .logo{width:26px;height:26px;border-radius:50%;background:conic-gradient(#de552d 0 33%,#f5aa1e 0 66%,#b7410e 0);display:inline-flex;align-items:center;justify-content:center}
+nav .brand .logo::after{content:"";width:11px;height:11px;border-radius:50%;background:#4285f4;box-shadow:0 0 0 3px #fff}
+nav a{display:flex;align-items:center;gap:14px;padding:0 24px;height:40px;border-radius:0 20px 20px 0;margin-right:14px;color:var(--text);text-decoration:none;cursor:pointer}
+nav a:hover{background:var(--hover)}
+nav a.on{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);font-weight:600}
+nav a [data-icon],nav a svg{flex:none;display:inline-flex}
+nav .sep{height:1px;background:var(--border);margin:10px 24px 10px 24px;opacity:.6}
+[data-icon]{display:inline-flex;align-items:center;justify-content:center;line-height:0}
+main{flex:1;max-width:860px;padding:22px 28px 80px}
+main.wide{max-width:960px}
+h1{font-size:22px;font-weight:400;margin:6px 0 18px}
+h2{font-size:15px;font-weight:500;margin:26px 0 10px;color:var(--text);display:flex;align-items:center;gap:8px}
+.card{background:var(--card);border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.25);overflow:hidden}
+.row{display:flex;align-items:center;gap:16px;padding:12px 20px;border-top:1px solid var(--border);min-height:52px}
+.row:first-child{border-top:0}
+.row .l{flex:1;min-width:0}
+.row .l small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.row input[type=text],.row input[type=password],.row input[type=url],.row input[type=number],.row select{width:300px}
+.row textarea{width:100%;min-height:80px;font-family:Consolas,monospace;font-size:12px}
+.col{flex-direction:column;align-items:stretch;gap:8px}
+.search{width:100%;margin-bottom:14px;border-radius:20px;padding:10px 18px}
+.item{display:flex;align-items:center;gap:14px;padding:10px 20px;border-top:1px solid var(--border)}
+.item:first-child{border-top:0}
+.item img{width:16px;height:16px;flex:none}
+.item .t{flex:1;min-width:0;overflow:hidden}
+.item .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t .u{color:var(--muted);font-size:12px}
+.item .time{color:var(--muted);font-size:12px;width:52px;flex:none}
+.item a{color:var(--text);text-decoration:none;cursor:pointer}
+.item a:hover{text-decoration:underline}
+.day{padding:12px 20px 6px;font-weight:600;color:var(--muted);font-size:12px;background:var(--card2)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.btn{display:inline-flex;align-items:center;gap:6px}
+.btn:disabled{opacity:.45;cursor:default;background:none}
+.pill{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--card2);color:var(--muted)}
+.ok{color:var(--ok)}.err{color:var(--danger)}
+.ext{display:flex;gap:14px;padding:16px 20px;border-top:1px solid var(--border);align-items:flex-start}
+.ext:first-child{border-top:0}
+.ext img{width:40px;height:40px;flex:none;border-radius:8px}
+.ext .t{flex:1}
+.ext .t b{font-size:14px}
+.ext .t p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.pw{font-family:Consolas,monospace}
+.tree .item{padding-left:calc(20px + var(--d,0) * 22px)}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:20px;min-width:400px}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+dialog input,dialog textarea{width:100%}
+dialog textarea{min-height:70px;resize:vertical}
+dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+dialog .derr{color:var(--danger);font-size:12px;margin-top:8px;min-height:14px}
+/* Thèmes */
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px;padding:16px 20px}
+.theme{border:2px solid transparent;border-radius:12px;padding:6px;cursor:pointer;background:var(--card2);text-align:center;color:var(--text);font:inherit}
+.theme:hover{border-color:var(--border)}
+.theme.on{border-color:var(--accent)}
+.theme .sw{height:54px;border-radius:8px;position:relative;overflow:hidden;display:flex}
+.theme .sw span{flex:1}
+.theme .sw b{position:absolute;right:8px;bottom:8px;width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.6)}
+.theme .nm{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:6px;font-size:12px}
+/* Moteurs */
+.eng{display:grid;grid-template-columns:1.2fr .6fr 2fr auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--border)}
+.eng.hd{color:var(--muted);font-size:12px;border-top:0;padding-top:12px}
+.eng .n{display:flex;align-items:center;gap:10px;min-width:0}
+.eng .n img{width:16px;height:16px;flex:none}
+.eng .u{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eng .a{display:flex;gap:2px;justify-content:flex-end}
+/* Gestionnaire de mots de passe */
+.pm-side .back{color:var(--muted)}
+.pm-head{display:flex;align-items:center;gap:12px;margin:6px 0 18px}
+.pm-head h1{margin:0;flex:1}
+.site{display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid var(--border);cursor:pointer}
+.site:first-child{border-top:0}
+.site:hover{background:var(--hover)}
+.site img{width:20px;height:20px;flex:none;border-radius:4px}
+.site .t{flex:1;min-width:0}
+.site .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.site .t small{color:var(--muted);font-size:12px}
+.cred{padding:16px 20px;border-top:1px solid var(--border)}
+.cred:first-child{border-top:0}
+.field{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.field label{width:150px;flex:none;color:var(--muted);font-size:12px}
+.field .v{flex:1;min-width:0;padding:8px 10px;border-radius:8px;background:var(--input);border:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:34px}
+.field .v.note{white-space:pre-wrap}
+.cred .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.chk{display:flex;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid var(--border)}
+.chk:first-child{border-top:0}
+.chk .ic{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;background:var(--card2)}
+.chk .ic.bad{color:var(--danger)}.chk .ic.good{color:var(--ok)}.chk .ic.na{color:var(--muted)}
+.chk .t{flex:1}
+.chk .t small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.sub{padding-left:76px}
+.hint{display:flex;gap:12px;padding:14px 18px;border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,var(--card));border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);margin:12px 20px 16px}
+.hint ol{margin:6px 0 0;padding-left:18px;line-height:1.7}
+.status{font-size:12px;margin-top:4px}
+/* Liquid Glass & Sélecteur de modèles */
+:root[data-glass=on] nav{background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .45));backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-right:1px solid var(--g-edge)}
+.glass-preview{margin:12px 20px 16px;padding:18px;border-radius:12px;background:radial-gradient(circle at 20% 25%,var(--accent),transparent 55%),radial-gradient(circle at 80% 75%,#ec4899,transparent 55%),linear-gradient(135deg,#0f172a,#1e293b);display:flex;align-items:center;justify-content:center}
+.glass-demo{padding:14px 22px;border-radius:14px;display:flex;align-items:center;gap:12px;color:var(--text);transition:all .15s;border:1px solid rgba(255,255,255,.25)}
+.range-wrap{display:flex;align-items:center;gap:10px;width:260px;flex:none}
+.range-wrap input[type=range]{flex:1;padding:0;accent-color:var(--accent);background:none;border:0}
+.range-wrap span{width:46px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mp-wrap{position:relative;flex:none;width:360px;max-width:100%}
+.mp-row{display:flex;gap:6px;align-items:center}
+.mp-row input{flex:1;width:auto!important;min-width:0}
+.mp-drop{margin-top:8px;border:1px solid var(--border);border-radius:10px;background:var(--card2);overflow:hidden;display:none}
+.mp-drop.open{display:block}
+.mp-drop-hd{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border)}
+.mp-drop-hd input{flex:1;width:auto!important;padding:6px 10px;font-size:12px}
+.mp-drop-list{max-height:220px;overflow:auto;padding:4px}
+.mp-opt{width:100%;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:7px;font-size:12px;text-align:left;color:var(--text)}
+.mp-opt:hover{background:var(--hover)}
+.mp-opt.on{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);font-weight:600}
+.mp-opt span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-save-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:3px 9px;border-radius:10px;background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+/* ---- Design : cartes, navigation, rythme */
+option{background:var(--card);color:var(--text)}
+nav{width:264px;border-right:1px solid var(--line);padding:18px 10px}
+nav .brand{font-weight:600;font-size:18px;padding:4px 14px 20px}
+nav a{border-radius:10px;margin:0 0 2px;padding:0 14px;height:38px;color:var(--muted);transition:background .12s,color .12s}
+nav a:hover{color:var(--text)}
+nav a.on{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)}
+nav .sep{background:var(--line);margin:10px 14px}
+main{max-width:880px;margin:0 auto;padding:30px 36px 90px}
+main.wide{max-width:980px}
+h1{font-size:26px;font-weight:600;letter-spacing:-.3px;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:32px 4px 10px}
+.card{border-radius:16px;border:1px solid var(--line);box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.row{padding:14px 20px;border-top-color:var(--line);min-height:58px}
+.item,.site,.cred,.ext,.eng{border-top-color:var(--line)}
+.item,.site{transition:background .12s}
+.item:hover,.site:hover{background:var(--soft)}
+.row .l small{line-height:1.45;margin-top:3px}
+.search{border-radius:12px;padding:11px 18px}
+.day{background:var(--soft)}
+.field .v{border-color:var(--line)}
+.theme{border-radius:14px;background:var(--soft)}
+dialog{border-color:var(--line);border-radius:18px;padding:24px;box-shadow:var(--shadow)}
+dialog::backdrop{backdrop-filter:blur(4px)}
+.empty{padding:40px}
+</style></head>
+<body class="glass-page">
+<div class="wrap">
+<nav id="nav">
+  <div class="brand"><span class="logo"></span>RustNav</div>
+  <a data-p="settings"><i data-icon="settings" data-size="18"></i>Paramètres</a>
+  <a data-p="settings#import"><i data-icon="import" data-size="18"></i>Importer des données</a>
+  <a data-p="settings#ai"><i data-icon="sparkle" data-size="18"></i>Intelligence artificielle</a>
+  <a data-p="passwords"><i data-icon="key" data-size="18"></i>Mots de passe</a>
+  <a data-p="bookmarks"><i data-icon="star" data-size="18"></i>Favoris</a>
+  <a data-p="history"><i data-icon="history" data-size="18"></i>Historique</a>
+  <a data-p="sessions"><i data-icon="archive" data-size="18"></i>Restauration & groupes</a>
+  <a data-p="downloads"><i data-icon="download" data-size="18"></i>Téléchargements</a>
+  <a data-p="extensions"><i data-icon="puzzle" data-size="18"></i>Extensions</a>
+  <a data-p="settings#privacy"><i data-icon="shield" data-size="18"></i>Confidentialité</a>
+  <a data-p="about"><i data-icon="info" data-size="18"></i>À propos</a>
+</nav>
+<main id="main"></main>
+</div>
+<dialog id="dlg"><form method="dialog" id="dlgf"></form></dialog>
+<script>
+/*COMMON_JS*/
+const $ = (s, r = document) => r.querySelector(s);
+const main = $('#main');
+const page = location.pathname.replace(/^\//, '') || 'settings';
+const hash = location.hash.slice(1);
+let SET = null;
+const GLOBE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#9aa0a6" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>');
+const FOLDER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#9aa0a6"><path d="M3 5h7l2 2h9v12H3z"/></svg>');
+const I = (n, s) => '<i data-icon="' + n + '"' + (s ? ' data-size="' + s + '"' : '') + '></i>';
+const navKey = document.querySelector('nav a[data-p="' + page + '#' + hash + '"]') ? page + '#' + hash : page;
+document.querySelectorAll('nav a').forEach((a) => {
+  const p = a.dataset.p;
+  if (p === navKey) a.classList.add('on');
+  a.onclick = () => { location.href = '/' + p; if (p.includes('#') && p.split('#')[0] === page) location.reload(); };
+});
+const icon = (u) => rn.favicon(u) || GLOBE;
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const fmtDay = (ts) => new Date(ts).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
+function toast(msg, ok = true) { const d = el('<div style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--accent);color:var(--accent-text);padding:10px 18px;border-radius:8px;font-weight:600;z-index:9"></div>'); if (!ok) d.style.background = 'var(--danger)'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2800); }
+/** Boîte de dialogue : fields = [{label, value, type, area}] ; validate(values) -> message d'erreur ou ''. */
+function ask(title, fields, opts = {}) {
+  return new Promise((res) => {
+    const f = $('#dlgf');
+    f.innerHTML = '<h3 style="margin:0 0 6px">' + rn.esc(title) + '</h3>' + (opts.text ? '<p class="muted" style="margin:0 0 6px">' + rn.esc(opts.text) + '</p>' : '') +
+      fields.map((x, i) => '<label>' + rn.esc(x.label) + '</label>' + (x.area ? '<textarea name="f' + i + '" placeholder="' + rn.esc(x.label) + '">' + rn.esc(x.value || '') + '</textarea>' : '<input name="f' + i + '" type="' + (x.type || 'text') + '" value="' + rn.esc(x.value || '') + '" placeholder="' + rn.esc(x.label) + '" autocomplete="off" spellcheck="false">')).join('') +
+      '<div class="derr"></div><div class="acts"><button type="button" class="btn" value="no">Annuler</button><button class="btn primary" value="ok">' + rn.esc(opts.ok || 'OK') + '</button></div>';
+    const d = $('#dlg');
+    const vals = () => fields.map((_, i) => f['f' + i].value);
+    // « Annuler » n'est pas un bouton d'envoi : Entrée valide le formulaire (bouton OK) au lieu de l'annuler.
+    f.querySelector('button[value=no]').onclick = () => d.close('no');
+    f.querySelector('button[value=ok]').onclick = (e) => {
+      const msg = opts.validate ? opts.validate(vals()) : '';
+      if (msg) { e.preventDefault(); $('.derr', f).textContent = msg; }
+    };
+    d.onclose = () => res(d.returnValue === 'ok' ? vals() : null);
+    d.returnValue = '';
+    d.showModal();
+  });
+}
+function confirmBox(title, text, ok = 'Confirmer') { return ask(title, [], { text, ok }).then((r) => !!r); }
+function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+function pickFile(accept, cb) { const i = el('<input type="file" accept="' + accept + '">'); i.onchange = () => { const f = i.files[0]; if (f) cb(f); }; i.click(); }
+async function saveSettings(patch, quiet) { const ok = await rn.call('set_settings', { settings: patch }); if (ok) { SET = await rn.call('get', { what: 'settings' }); if (!quiet) toast('Enregistré'); } else toast('Erreur', false); return ok; }
+function bindToggle(row, path, get) {
+  const i = $('input', row); i.checked = !!get();
+  i.onchange = () => { const patch = {}; let o = patch; const ks = path.split('.'); ks.slice(0, -1).forEach((k) => (o = o[k] = {})); o[ks[ks.length - 1]] = i.checked; saveSettings(patch); };
+}
+const toggle = (label, sub) => '<div class="row"><div class="l">' + label + (sub ? '<small>' + sub + '</small>' : '') + '</div><label class="switch"><input type="checkbox"><span></span></label></div>';
+
+// ------------------------------------------------------------------ Thèmes (repli si common.js n'a pas rn.THEMES)
+const THEME_NAMES = { system: 'Système', dark: 'Sombre', light: 'Clair', emerald: 'Émeraude', ruby: 'Rubis', diamond: 'Diamant', sapphire: 'Saphir', amethyst: 'Améthyste', gold: 'Or' };
+const THEMES_FALLBACK = [
+  { id: 'system', mode: 'auto', colors: ['#202124', '#ffffff', '#8ab4f8'] },
+  { id: 'dark', mode: 'dark', colors: ['#121419', '#2a2e39', '#8fb4ff'] },
+  { id: 'light', mode: 'light', colors: ['#dee1e6', '#ffffff', '#1a73e8'] },
+  { id: 'emerald', mode: 'dark', colors: ['#0a1c15', '#12291f', '#34d399'] },
+  { id: 'ruby', mode: 'dark', colors: ['#1f0a10', '#2c1018', '#fb7185'] },
+  { id: 'diamond', mode: 'light', colors: ['#dfe9f3', '#f7fbff', '#1f6fae'] },
+  { id: 'sapphire', mode: 'dark', colors: ['#0a1530', '#102044', '#60a5fa'] },
+  { id: 'amethyst', mode: 'dark', colors: ['#170c2a', '#23143d', '#c084fc'] },
+  { id: 'gold', mode: 'dark', colors: ['#0b0a07', '#16140e', '#e5b647'] },
+];
+function themeList() {
+  const src = Array.isArray(rn.THEMES) && rn.THEMES.length ? rn.THEMES : THEMES_FALLBACK;
+  return src.map((t) => {
+    const fb = THEMES_FALLBACK.find((x) => x.id === t.id) || THEMES_FALLBACK[1];
+    let c = t.colors || t.preview || t.couleurs || fb.colors;
+    if (!Array.isArray(c)) c = Object.values(c || {});
+    if (c.length < 3) c = fb.colors;
+    return { id: t.id, name: THEME_NAMES[t.id] || t.name || t.nom || t.id, mode: t.mode || fb.mode, colors: c };
+  });
+}
+
+// ------------------------------------------------------------------ Paramètres
+const PRESETS = {
+  openai: { provider: 'openai', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini', vision: true, label: 'OpenAI (ChatGPT)' },
+  anthropic: { provider: 'anthropic', base_url: 'https://api.anthropic.com', model: 'claude-sonnet-5-5', vision: true, label: 'Anthropic (Claude)' },
+  deepseek: { provider: 'openai', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat', vision: false, label: 'DeepSeek' },
+  ollama: { provider: 'ollama', base_url: 'http://localhost:11434', model: 'llama3.2-vision', vision: true, label: 'Ollama (local)' },
+  lmstudio: { provider: 'openai', base_url: 'http://localhost:1234/v1', model: 'local-model', vision: false, label: 'LM Studio (local)' },
+  openrouter: { provider: 'openai', base_url: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', vision: true, label: 'OpenRouter' },
+  groq: { provider: 'openai', base_url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', vision: false, label: 'Groq' },
+  mistral: { provider: 'openai', base_url: 'https://api.mistral.ai/v1', model: 'mistral-large-latest', vision: false, label: 'Mistral AI' },
+  gemini: { provider: 'openai', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', vision: true, label: 'Google Gemini' },
+  xai: { provider: 'openai', base_url: 'https://api.x.ai/v1', model: 'grok-4', vision: true, label: 'xAI (Grok)' },
+  custom_openai: { provider: 'openai', base_url: '', model: '', vision: true, label: 'Autre API compatible OpenAI (URL perso)' },
+  custom: { provider: 'custom', base_url: '', model: '', vision: false, label: 'Requête personnalisée (cURL)' },
+};
+
+function parseCurl(cmd) {
+  const toks = []; let cur = '', q = null;
+  cmd = cmd.replace(/\\\r?\n/g, ' ').replace(/\^\r?\n/g, ' ');
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < cmd.length) cur += cmd[++i]; else cur += c; }
+    else if (c === '"' || c === "'") q = c;
+    else if (/\s/.test(c)) { if (cur) { toks.push(cur); cur = ''; } }
+    else cur += c;
+  }
+  if (cur) toks.push(cur);
+  const out = { url: '', headers: [], body: '' };
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t === 'curl') continue;
+    if (t === '-H' || t === '--header') out.headers.push(toks[++i]);
+    else if (/^(-d|--data|--data-raw|--data-binary|--json)$/.test(t)) { out.body = toks[++i]; if (t === '--json') out.headers.push('Content-Type: application/json'); }
+    else if (t === '-X' || t === '--request') i++;
+    else if (t === '-u' || t === '--user') out.headers.push('Authorization: Basic ' + btoa(toks[++i]));
+    else if (/^https?:\/\//.test(t)) out.url = t;
+  }
+  // Remplace le message par le marqueur {{PROMPT}}
+  try {
+    const j = JSON.parse(out.body);
+    const msgs = j.messages;
+    if (Array.isArray(msgs) && msgs.length) {
+      j.messages = '__MSGS__';
+      out.body = JSON.stringify(j, null, 2).replace('"__MSGS__"', '{{MESSAGES}}');
+      out.path = 'choices.0.message.content';
+      if (j.max_tokens !== undefined && /anthropic/.test(out.url)) out.path = 'content.0.text';
+    } else if (j.prompt !== undefined) { j.prompt = '__P__'; out.body = JSON.stringify(j, null, 2).replace('"__P__"', '"{{CONVERSATION}}"'); out.path = 'response'; }
+    if (j.model) out.body = out.body.replace(JSON.stringify(j.model), '"{{MODEL}}"'), out.model = j.model;
+  } catch (e) {}
+  return out;
+}
+
+// -- Moteurs de recherche : validation commune
+const engineUrlOk = (u) => /^https:\/\/[^\s]+$/.test(u.trim()) && u.includes('%s') && u.trim().length > 12;
+function engineDialog(title, e, engines) {
+  return ask(title, [
+    { label: 'Nom', value: e.name || '' },
+    { label: 'Raccourci (mot-clé, ex. yt)', value: e.keyword || '' },
+    { label: 'URL avec %s à la place de la requête', value: e.url || 'https://' },
+    { label: 'URL de suggestions (facultatif, %s)', value: e.suggest_url || '' },
+  ], {
+    ok: 'Enregistrer',
+    validate: ([name, kw, url, sug]) => {
+      if (!name.trim()) return 'Le nom est obligatoire.';
+      const k = kw.trim().replace(/^@/, '').toLowerCase();
+      if (/\s/.test(k)) return 'Le raccourci ne doit pas contenir d\'espace.';
+      if (k && engines.some((x) => x.id !== e.id && (x.keyword || '').toLowerCase() === k)) return 'Ce raccourci est déjà utilisé.';
+      if (!engineUrlOk(url)) return 'URL invalide : elle doit commencer par https:// et contenir %s.';
+      if (sug.trim() && !engineUrlOk(sug)) return 'URL de suggestions invalide (https:// et %s).';
+      return '';
+    },
+  }).then((r) => r && { id: e.id || ('c' + Date.now().toString(36)), name: r[0].trim(), keyword: r[1].trim().replace(/^@/, '').toLowerCase(), url: r[2].trim(), suggest_url: r[3].trim() || null });
+}
+
+async function pageSettings() {
+  SET = await rn.call('get', { what: 'settings' });
+  const s = SET;
+  main.innerHTML = '';
+  main.appendChild(el('<h1>Paramètres</h1>'));
+
+  // -- Apparence
+  main.appendChild(el('<h2 id="appearance">' + I('palette', 18) + 'Apparence</h2>'));
+  const ap = el('<div class="card"></div>');
+  ap.appendChild(el('<div class="row col" style="padding-bottom:0"><div class="l">Thème<small>Appliqué immédiatement à toutes les fenêtres du navigateur.</small></div></div>'));
+  const grid = el('<div class="themes" id="themes"></div>'); ap.appendChild(grid);
+  const lg = el('<div class="row" data-noi18n><div class="l">Langue · Language · Idioma · Sprache</div><select><option value="auto">Auto</option><option value="fr">Français</option><option value="en">English</option><option value="es">Español</option><option value="de">Deutsch</option></select></div>');
+  ap.appendChild(lg);
+  $('select', lg).value = rnLang.get(); $('select', lg).onchange = (e) => rnLang.set(e.target.value);
+  ap.appendChild(el('<div class="row col"><div class="l">Couleur du navigateur<small>Comme dans Chrome : choisissez une couleur, en clair ou en sombre.</small></div><div id="colors"></div></div>'));
+  ap.appendChild(el('<div class="row"><div class="l">Fond d\'écran du nouvel onglet<small>Par défaut : dégradé animé + heure de Paris. URL d\'image ou fichier local.</small></div><input type="text" id="wp" placeholder="https://… (vide = par défaut)"><button class="btn" id="wpf">' + I('image') + 'Fichier…</button></div>'));
+  ap.appendChild(el('<div class="row"><div class="l">Assombrir le fond d\'écran (%)</div><input type="number" id="dim" min="0" max="90" style="width:90px"></div>'));
+  const r1 = el(toggle('Afficher les secondes sur l\'horloge')); ap.appendChild(r1);
+  const r2 = el(toggle('Afficher la barre de favoris', 'Ctrl+Maj+B')); ap.appendChild(r2);
+  const r3 = el(toggle('Afficher le bouton Accueil')); ap.appendChild(r3);
+  main.appendChild(ap);
+  const drawThemes = () => {
+    rn.colorPicker($('#colors', ap), SET.theme, async (t) => { rn.theme(t); if (await saveSettings({ theme: t }, true)) drawThemes(); });
+    grid.innerHTML = '';
+    themeList().forEach((t) => {
+      const c = t.colors;
+      const b = el('<button class="theme" type="button" data-id="' + rn.esc(t.id) + '"><div class="sw"></div><div class="nm"></div></button>');
+      const sw = $('.sw', b);
+      if (t.id === 'system') sw.style.background = 'linear-gradient(135deg,' + c[0] + ' 0 50%,' + c[1] + ' 50% 100%)';
+      else sw.style.background = 'linear-gradient(180deg,' + c[0] + ' 0 45%,' + c[1] + ' 45% 100%)';
+      const dot = document.createElement('b'); dot.style.background = c[2]; sw.appendChild(dot);
+      $('.nm', b).innerHTML = (SET.theme === t.id ? I('check', 14) : '') + rn.esc(t.name);
+      b.title = t.name + (t.mode === 'light' ? ' (clair)' : t.mode === 'auto' ? ' (selon Windows)' : ' (sombre)');
+      if (SET.theme === t.id) b.classList.add('on');
+      b.onclick = async () => { rn.theme(t.id); if (await saveSettings({ theme: t.id }, true)) drawThemes(); };
+      grid.appendChild(b);
+    });
+  };
+  drawThemes();
+  $('#wp', ap).value = s.wallpaper.startsWith('data:') ? '(image locale)' : s.wallpaper;
+  $('#wp', ap).onchange = (e) => saveSettings({ wallpaper: e.target.value.trim() });
+  $('#wpf', ap).onclick = () => pickFile('image/*', (f) => { if (f.size > 12e6) return toast('Image trop lourde (12 Mo max)', false); const r = new FileReader(); r.onload = () => { saveSettings({ wallpaper: r.result }); $('#wp', ap).value = '(image locale)'; }; r.readAsDataURL(f); });
+  $('#dim', ap).value = s.wallpaper_dim;
+  $('#dim', ap).onchange = (e) => saveSettings({ wallpaper_dim: Math.max(0, Math.min(90, +e.target.value || 0)) });
+  bindToggle(r1, 'clock_seconds', () => s.clock_seconds);
+  bindToggle(r2, 'show_bookmarks_bar', () => s.show_bookmarks_bar);
+  bindToggle(r3, 'show_home_button', () => s.show_home_button);
+
+  // -- Liquid Glass (désactivé par défaut, entièrement modifiable)
+  main.appendChild(el('<h2 id="glass" style="font-size:13px;color:var(--muted);margin-top:16px">' + I('droplet', 16) + 'Design Liquid Glass</h2>'));
+  const glDef = { enabled: false, opacity: 72, blur: 22, saturation: 165, border_glow: 26, tint: '' };
+  let gl = Object.assign({}, glDef, s.glass || {});
+  const glCard = el('<div class="card"></div>');
+  const rGlOn = el(toggle('Activer le design Liquid Glass', 'Effet verre liquide translucide sur la barre, l\'assistant IA, les menus et les pages (désactivé par défaut).'));
+  glCard.appendChild(rGlOn);
+  const glBody = el('<div id="gl_body"></div>');
+  glBody.appendChild(el('<div class="glass-preview"><div class="glass-demo" id="gl_demo">' + I('sparkle', 18) + '<div><b>Aperçu Liquid Glass</b><div style="font-size:11px;opacity:.8">Transparence, flou et reflets en direct</div></div></div></div>'));
+  glBody.appendChild(el('<div class="row"><div class="l">Opacité du verre<small>Plus bas = plus transparent ; plus haut = plus opaque.</small></div><div class="range-wrap"><input type="range" id="gl_op" min="20" max="95"><span id="gl_op_v"></span></div></div>'));
+  glBody.appendChild(el('<div class="row"><div class="l">Intensité du flou (blur)<small>Flou d\'arrière-plan derrière les panneaux.</small></div><div class="range-wrap"><input type="range" id="gl_bl" min="4" max="40"><span id="gl_bl_v"></span></div></div>'));
+  glBody.appendChild(el('<div class="row"><div class="l">Saturation des couleurs</div><div class="range-wrap"><input type="range" id="gl_sat" min="100" max="220"><span id="gl_sat_v"></span></div></div>'));
+  glBody.appendChild(el('<div class="row"><div class="l">Reflets spéculaires des bordures</div><div class="range-wrap"><input type="range" id="gl_gw" min="0" max="60"><span id="gl_gw_v"></span></div></div>'));
+  glBody.appendChild(el('<div class="row"><div class="l">Teinte personnalisée<small>Laissez désactivé pour adapter automatiquement la teinte au thème.</small></div><span style="display:flex;align-items:center;gap:10px"><label class="switch"><input type="checkbox" id="gl_tint_on"><span></span></label><input type="color" id="gl_tint" style="width:44px;height:30px;padding:2px"></span></div>'));
+  glBody.appendChild(el('<div class="row"><div class="l">Rétablir les valeurs Liquid Glass par défaut</div><button class="btn" id="gl_reset">' + I('reset', 14) + 'Réinitialiser</button></div>'));
+  glCard.appendChild(glBody);
+  main.appendChild(glCard);
+  let glSaveT = null;
+  const syncGlassUi = () => {
+    $('input', rGlOn).checked = !!gl.enabled;
+    glBody.style.display = gl.enabled ? '' : 'none';
+    $('#gl_op', glBody).value = gl.opacity; $('#gl_op_v', glBody).textContent = gl.opacity + ' %';
+    $('#gl_bl', glBody).value = gl.blur; $('#gl_bl_v', glBody).textContent = gl.blur + ' px';
+    $('#gl_sat', glBody).value = gl.saturation; $('#gl_sat_v', glBody).textContent = gl.saturation + ' %';
+    $('#gl_gw', glBody).value = gl.border_glow; $('#gl_gw_v', glBody).textContent = gl.border_glow + ' %';
+    $('#gl_tint_on', glBody).checked = !!gl.tint;
+    $('#gl_tint', glBody).value = gl.tint || '#24262c';
+    $('#gl_tint', glBody).disabled = !gl.tint;
+    const d = $('#gl_demo', glBody);
+    const op = gl.opacity / 100, gw = gl.border_glow / 100;
+    const tint = gl.tint || '#1e2430';
+    const r = parseInt(tint.slice(1, 3), 16), g = parseInt(tint.slice(3, 5), 16), b = parseInt(tint.slice(5, 7), 16);
+    d.style.background = 'rgba(' + r + ',' + g + ',' + b + ',' + op.toFixed(2) + ')';
+    d.style.backdropFilter = 'blur(' + gl.blur + 'px) saturate(' + gl.saturation + '%)';
+    d.style.borderColor = 'rgba(255,255,255,' + gw.toFixed(2) + ')';
+    d.style.boxShadow = '0 10px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,' + Math.min(1, gw * 1.4).toFixed(2) + ')';
+  };
+  const applyGlass = (patch, immediate) => {
+    Object.assign(gl, patch);
+    rn.glass(gl);
+    syncGlassUi();
+    clearTimeout(glSaveT);
+    if (immediate) saveSettings({ glass: gl }, true);
+    else glSaveT = setTimeout(() => saveSettings({ glass: gl }, true), 180);
+  };
+  $('input', rGlOn).onchange = (e) => applyGlass({ enabled: e.target.checked }, true);
+  $('#gl_op', glBody).oninput = (e) => applyGlass({ opacity: +e.target.value });
+  $('#gl_bl', glBody).oninput = (e) => applyGlass({ blur: +e.target.value });
+  $('#gl_sat', glBody).oninput = (e) => applyGlass({ saturation: +e.target.value });
+  $('#gl_gw', glBody).oninput = (e) => applyGlass({ border_glow: +e.target.value });
+  $('#gl_tint_on', glBody).onchange = (e) => applyGlass({ tint: e.target.checked ? $('#gl_tint', glBody).value : '' }, true);
+  $('#gl_tint', glBody).oninput = (e) => applyGlass({ tint: e.target.value });
+  $('#gl_reset', glBody).onclick = () => applyGlass(Object.assign({}, glDef, { enabled: gl.enabled }), true);
+  syncGlassUi();
+
+  // -- Moteur de recherche
+  main.appendChild(el('<h2 id="search">' + I('search', 18) + 'Moteur de recherche</h2>'));
+  const se = el('<div class="card"><div class="row"><div class="l">Moteur de recherche utilisé dans la barre d\'adresse<small>Astuce : tapez le raccourci puis un espace (ex. « yt chats ») ou « @raccourci » pour chercher avec un autre moteur.</small></div><select id="eng"></select></div></div>');
+  main.appendChild(se);
+  main.appendChild(el('<h2 id="engines" style="font-size:13px;color:var(--muted);margin-top:16px">Gérer les moteurs de recherche</h2>'));
+  const em = el('<div class="card" id="englist"></div>');
+  main.appendChild(em);
+  const drawEngines = () => {
+    const engines = SET.engines || [];
+    const sel = $('#eng', se); sel.innerHTML = '';
+    engines.forEach((e) => sel.appendChild(el('<option value="' + rn.esc(e.id) + '">' + rn.esc(e.name) + '</option>')));
+    sel.value = SET.search_engine;
+    em.innerHTML = '';
+    em.appendChild(el('<div class="eng hd"><div>Moteur</div><div>Raccourci</div><div>URL (%s = requête)</div><div style="text-align:right"><button class="btn" id="eadd">' + I('plus') + 'Ajouter</button></div></div>'));
+    engines.forEach((e) => {
+      const def = e.id === SET.search_engine;
+      const r = el('<div class="eng"><div class="n"><img><span></span></div><div class="k"></div><div class="u"></div><div class="a"><button class="icon-btn" title="Définir par défaut">' + I('star', 16) + '</button><button class="icon-btn" title="Modifier">' + I('edit', 16) + '</button><button class="icon-btn" title="Supprimer">' + I('trash', 16) + '</button></div></div>');
+      $('img', r).src = icon(e.url.replace('%s', '')); $('img', r).onerror = function () { this.onerror = null; this.src = rn.letterIcon(e.url.replace('%s', '')); };
+      $('.n span', r).textContent = e.name + (def ? ' (par défaut)' : '');
+      if (def) $('.n span', r).style.fontWeight = '600';
+      $('.k', r).textContent = e.keyword || '';
+      $('.u', r).textContent = e.url; $('.u', r).title = e.url;
+      const [bd, be, bx] = r.querySelectorAll('button');
+      if (def) { bd.innerHTML = I('star-filled', 16); bd.disabled = true; bx.disabled = true; bx.title = 'Le moteur par défaut ne peut pas être supprimé'; }
+      bd.onclick = async () => { await saveSettings({ search_engine: e.id }); drawEngines(); };
+      be.onclick = async () => { const n = await engineDialog('Modifier le moteur de recherche', e, engines); if (n) { await saveSettings({ engines: engines.map((x) => (x.id === e.id ? n : x)) }); drawEngines(); } };
+      bx.onclick = async () => { if (await confirmBox('Supprimer « ' + e.name + ' » ?', 'Ce moteur et son raccourci seront retirés.', 'Supprimer')) { await saveSettings({ engines: engines.filter((x) => x.id !== e.id) }); drawEngines(); } };
+      em.appendChild(r);
+    });
+    $('#eadd', em).onclick = async () => { const n = await engineDialog('Ajouter un moteur de recherche', {}, engines); if (n) { await saveSettings({ engines: engines.concat([n]) }); drawEngines(); } };
+  };
+  drawEngines();
+  $('#eng', se).onchange = async (e) => { await saveSettings({ search_engine: e.target.value }); drawEngines(); };
+
+  // -- Démarrage
+  main.appendChild(el('<h2 id="startup">' + I('home', 18) + 'Au démarrage</h2>'));
+  const st = el('<div class="card"><div class="row"><div class="l">Au lancement</div><select id="su"><option value="newtab">Ouvrir la page Nouvel onglet</option><option value="restore">Reprendre là où je m\'étais arrêté</option><option value="homepage">Ouvrir la page d\'accueil</option></select></div><div class="row"><div class="l">Page d\'accueil</div><input type="text" id="hp"></div></div>');
+  main.appendChild(st);
+  $('#su', st).value = s.startup; $('#su', st).onchange = (e) => saveSettings({ startup: e.target.value });
+  $('#hp', st).value = s.homepage; $('#hp', st).onchange = (e) => saveSettings({ homepage: e.target.value });
+
+  // -- IA (sauvegarde automatique + sélecteur de modèles amélioré + test API)
+  main.appendChild(el('<h2 id="ai">' + I('sparkle', 18) + 'Intelligence artificielle <span class="ai-save-pill" id="ai_saved" style="margin-left:auto">' + I('check', 12) + 'Sauvegarde auto active</span></h2>'));
+  const a = s.ai;
+  const ai = el('<div class="card"></div>');
+  const ra = el(toggle('Activer l\'assistant IA', 'Désactivez pour masquer complètement l\'IA du navigateur.')); ai.appendChild(ra);
+  ai.appendChild(el('<div class="row"><div class="l">Fournisseur<small>Préréglages : remplissent l\'URL et le modèle par défaut</small></div><select id="preset"></select></div>'));
+  ai.appendChild(el('<div class="row" id="r_url"><div class="l">URL de l\'API<small>Ex. https://api.openai.com/v1 — toute API compatible OpenAI fonctionne</small></div><input type="text" id="burl" spellcheck="false"></div>'));
+  ai.appendChild(el('<div class="row" id="r_key"><div class="l">Clé API<small id="keyst"></small></div><div style="display:flex;gap:6px;align-items:center;width:360px;max-width:100%"><input type="password" id="key" placeholder="sk-…" autocomplete="off" style="flex:1;width:auto;min-width:0"><button type="button" class="icon-btn" id="keyeye" title="Afficher/masquer la saisie">' + I('eye', 16) + '</button><button type="button" class="btn danger" id="keyclr" title="Supprimer la clé enregistrée" style="padding:6px 10px;font-size:12px">' + I('trash', 14) + '</button></div></div>'));
+  ai.appendChild(el('<div class="row" style="align-items:flex-start"><div class="l">Modèle<small>Saisissez un nom ou cliquez sur « Lister » pour choisir parmi les modèles disponibles.</small></div><div class="mp-wrap"><div class="mp-row"><input type="text" id="model" spellcheck="false" autocomplete="off"><button type="button" class="btn" id="lm">' + I('refresh', 14) + 'Lister</button></div><div class="mp-drop" id="mp_drop"><div class="mp-drop-hd"><input type="text" id="mp_filter" placeholder="Filtrer les modèles…" autocomplete="off"><span class="muted" id="mp_cnt" style="font-size:11px;white-space:nowrap"></span><button type="button" class="icon-btn" id="mp_close" title="Fermer" style="width:26px;height:26px">' + I('x', 14) + '</button></div><div class="mp-drop-list" id="mp_list"></div></div></div></div>'));
+  ai.appendChild(el('<div class="row"><div class="l">Vérifier la connexion API<small id="testres">Teste l\'URL, la clé API et le modèle sélectionnés (mesure la latence).</small></div><div style="display:flex;gap:8px;flex:none"><button type="button" class="btn primary" id="test">' + I('zap', 15) + 'Tester l\'API</button><button type="button" class="btn" id="saveai">' + I('check', 15) + 'Enregistrer</button></div></div>'));
+  const rv = el(toggle('Vision (envoyer les captures d\'écran)', 'Désactivez pour les modèles texte seulement (ex. deepseek-chat) : l\'IA lira alors le DOM.')); ai.appendChild(rv);
+  const rl = el(toggle('Flux en direct de l\'écran dans le panneau IA', 'Capture continue de l\'onglet (GPU), plus rapide que des captures ponctuelles.')); ai.appendChild(rl);
+  ai.appendChild(el('<div class="row"><div class="l">Images par seconde du flux direct</div><input type="number" id="fps" min="1" max="15" style="width:90px"></div>'));
+  ai.appendChild(el('<div class="row"><div class="l">Étapes maximum de l\'agent</div><input type="number" id="steps" min="1" max="200" style="width:90px"></div>'));
+  ai.appendChild(el('<div class="row col"><div class="l">Instructions personnalisées (prompt système additionnel)</div><textarea id="sys" placeholder="Ex. Réponds toujours en tutoyant."></textarea></div>'));
+  const cu = el('<div id="customBox"></div>');
+  cu.appendChild(el('<div class="row col"><div class="l">Importer une commande cURL<small>Collez une requête cURL fonctionnelle : l\'URL, les en-têtes et le corps sont extraits. Marqueurs disponibles : {{MESSAGES}} {{PROMPT}} {{CONVERSATION}} {{SYSTEM}} {{MODEL}} {{IMAGE_B64}} {{API_KEY}}</small></div><textarea id="curl" placeholder="curl https://api.exemple.com/v1/chat/completions -H &quot;Authorization: Bearer …&quot; -d \'{&quot;model&quot;:&quot;…&quot;,&quot;messages&quot;:[…]}\'"></textarea><div><button type="button" class="btn" id="pc">Analyser le cURL</button></div></div>'));
+  cu.appendChild(el('<div class="row"><div class="l">URL de la requête (POST)</div><input type="text" id="curl_url"></div>'));
+  cu.appendChild(el('<div class="row col"><div class="l">En-têtes (un par ligne « Nom: valeur »)</div><textarea id="curl_h"></textarea></div>'));
+  cu.appendChild(el('<div class="row col"><div class="l">Corps JSON</div><textarea id="curl_b" style="min-height:140px"></textarea></div>'));
+  cu.appendChild(el('<div class="row"><div class="l">Chemin de la réponse<small>Ex. choices.0.message.content, content.0.text, message.content, response</small></div><input type="text" id="curl_p"></div>'));
+  ai.appendChild(cu);
+  main.appendChild(ai);
+
+  const sel = $('#preset', ai);
+  Object.entries(PRESETS).forEach(([k, v]) => sel.appendChild(el('<option value="' + k + '">' + rn.esc(v.label) + '</option>')));
+  sel.value = PRESETS[a.preset] ? a.preset : 'custom_openai';
+  $('#burl', ai).value = a.base_url; $('#model', ai).value = a.model;
+  $('#fps', ai).value = a.live_fps; $('#steps', ai).value = a.max_steps; $('#sys', ai).value = a.system_prompt;
+  $('#curl_url', ai).value = a.custom_url; $('#curl_h', ai).value = a.custom_headers; $('#curl_b', ai).value = a.custom_body; $('#curl_p', ai).value = a.custom_response_path;
+  bindToggle(ra, 'ai.enabled', () => a.enabled);
+  const vis = $('input', rv); vis.checked = a.vision;
+  const liv = $('input', rl); liv.checked = a.live_stream;
+
+  const updateKeyUi = () => {
+    const curAi = (SET && SET.ai) || a;
+    const has = !!curAi.has_key;
+    const hint = curAi.key_hint || '';
+    const ks = $('#keyst', ai);
+    ks.className = has ? 'ok' : '';
+    ks.textContent = has
+      ? ('Clé enregistrée et chiffrée (' + (hint || '••••••••') + '). Saisissez une nouvelle clé uniquement pour la remplacer.')
+      : 'Aucune clé enregistrée. Inutile pour Ollama / LM Studio.';
+    $('#key', ai).placeholder = has ? ('Enregistrée : ' + (hint || '••••••••')) : 'sk-…';
+    $('#keyclr', ai).style.display = has ? '' : 'none';
+  };
+  updateKeyUi();
+
+  const showCustom = () => { const c = PRESETS[sel.value].provider === 'custom'; cu.style.display = c ? '' : 'none'; $('#r_url', ai).style.display = c ? 'none' : ''; };
+  showCustom();
+
+  const collect = () => {
+    const p = PRESETS[sel.value];
+    const o = {
+      preset: sel.value, provider: p.provider,
+      base_url: $('#burl', ai).value.trim(), model: $('#model', ai).value.trim(),
+      vision: vis.checked, live_stream: liv.checked,
+      live_fps: +$('#fps', ai).value || 4, max_steps: +$('#steps', ai).value || 25,
+      system_prompt: $('#sys', ai).value,
+      custom_url: $('#curl_url', ai).value.trim(), custom_headers: $('#curl_h', ai).value,
+      custom_body: $('#curl_b', ai).value, custom_response_path: $('#curl_p', ai).value.trim(),
+    };
+    const k = $('#key', ai).value.trim();
+    if (k) o.api_key = k;
+    return o;
+  };
+
+  let aiSaveT = null;
+  let aiDirty = false;
+  const setSaveBadge = (state) => {
+    const b = $('#ai_saved');
+    if (!b) return;
+    if (state === 'saving') { b.innerHTML = I('refresh', 12) + 'Enregistrement…'; b.style.color = 'var(--accent)'; }
+    else { b.innerHTML = I('check', 12) + 'Enregistré automatiquement'; b.style.color = 'var(--ok)'; }
+  };
+  const persistAi = async (quiet = true, clearKeyInput = false) => {
+    clearTimeout(aiSaveT);
+    aiDirty = false;
+    setSaveBadge('saving');
+    const payload = collect();
+    const ok = await saveSettings({ ai: payload }, quiet);
+    if (ok) {
+      if (clearKeyInput && payload.api_key) $('#key', ai).value = '';
+      updateKeyUi();
+      setSaveBadge('saved');
+    }
+    return ok;
+  };
+  const scheduleAiSave = () => {
+    aiDirty = true;
+    setSaveBadge('saving');
+    clearTimeout(aiSaveT);
+    aiSaveT = setTimeout(() => persistAi(true, false), 350);
+  };
+  // Empêche toute perte quand l'utilisateur quitte l'onglet ou ferme les paramètres
+  const flushAi = () => { if (aiDirty) rn.post({ cmd: 'set_settings', settings: { ai: collect() } }); };
+  window.addEventListener('beforeunload', flushAi);
+  window.addEventListener('pagehide', flushAi);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAi(); });
+
+  sel.onchange = () => {
+    const p = PRESETS[sel.value];
+    if (p.base_url || sel.value === 'custom_openai') $('#burl', ai).value = p.base_url;
+    if (p.model) $('#model', ai).value = p.model;
+    vis.checked = p.vision;
+    showCustom();
+    persistAi(true, false);
+  };
+  ['#burl', '#key', '#model', '#fps', '#steps', '#sys', '#curl_url', '#curl_h', '#curl_b', '#curl_p'].forEach((q) => {
+    const x = $(q, ai);
+    if (!x) return;
+    x.addEventListener('input', scheduleAiSave);
+    x.addEventListener('change', () => persistAi(true, false));
+  });
+  vis.onchange = () => persistAi(true, false);
+  liv.onchange = () => persistAi(true, false);
+
+  $('#keyeye', ai).onclick = () => {
+    const inp = $('#key', ai);
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    $('#keyeye', ai).innerHTML = I(show ? 'eye-off' : 'eye', 16);
+  };
+  $('#keyclr', ai).onclick = async () => {
+    if (!(await confirmBox('Supprimer la clé API ?', 'Vous pourrez en saisir une nouvelle à tout moment.', 'Supprimer'))) return;
+    $('#key', ai).value = '';
+    await saveSettings({ ai: { clear_key: true } }, false);
+    updateKeyUi();
+  };
+  $('#pc', ai).onclick = () => {
+    const r = parseCurl($('#curl', ai).value);
+    if (!r.url) return toast('URL introuvable dans la commande cURL', false);
+    $('#curl_url', ai).value = r.url; $('#curl_h', ai).value = r.headers.join('\n'); $('#curl_b', ai).value = r.body; if (r.path) $('#curl_p', ai).value = r.path; if (r.model) $('#model', ai).value = r.model;
+    persistAi(true, false);
+    toast('cURL analysé et enregistré');
+  };
+  $('#saveai', ai).onclick = async () => {
+    await persistAi(false, true);
+  };
+  $('#test', ai).onclick = async () => {
+    const btn = $('#test', ai);
+    btn.disabled = true;
+    await persistAi(true, false);
+    const t = $('#testres', ai); t.className = 'muted'; t.textContent = 'Test de connexion en cours…';
+    const r = await rn.call('ai_test', collect());
+    btn.disabled = false;
+    if (r && r.ok) {
+      t.className = 'ok';
+      t.textContent = 'Connexion réussie (' + (r.ms || 0) + ' ms) : « ' + String(r.text || 'OK').slice(0, 80) + ' »';
+    } else {
+      t.className = 'err';
+      t.textContent = 'Échec : ' + ((r && r.error) || 'Erreur inconnue');
+    }
+  };
+
+  // Sélecteur de modèles filtrable (remplace le datalist natif)
+  let fetchedModels = [];
+  const mpDrop = $('#mp_drop', ai), mpFilter = $('#mp_filter', ai), mpList = $('#mp_list', ai), mpCnt = $('#mp_cnt', ai);
+  const drawModelPicker = () => {
+    const q = mpFilter.value.trim().toLowerCase();
+    const cur = $('#model', ai).value.trim();
+    const list = fetchedModels.filter((m) => !q || m.toLowerCase().includes(q));
+    mpCnt.textContent = list.length + ' / ' + fetchedModels.length;
+    mpList.innerHTML = '';
+    if (!list.length) {
+      mpList.innerHTML = '<div class="empty" style="padding:14px">Aucun modèle correspondant.</div>';
+      return;
+    }
+    list.slice(0, 150).forEach((m) => {
+      const b = el('<button type="button" class="mp-opt' + (m === cur ? ' on' : '') + '">' + I(m === cur ? 'check' : 'cpu', 14) + '<span></span></button>');
+      $('span', b).textContent = m;
+      b.onclick = () => {
+        $('#model', ai).value = m;
+        mpDrop.classList.remove('open');
+        persistAi(true, false);
+        toast('Modèle sélectionné : ' + m);
+      };
+      mpList.appendChild(b);
+    });
+  };
+  mpFilter.oninput = drawModelPicker;
+  $('#mp_close', ai).onclick = () => mpDrop.classList.remove('open');
+  $('#lm', ai).onclick = async () => {
+    const btn = $('#lm', ai);
+    btn.disabled = true;
+    await persistAi(true, false);
+    const p = PRESETS[sel.value];
+    const r = await rn.call('ai_models', { provider: p.provider, base_url: $('#burl', ai).value.trim(), api_key: $('#key', ai).value.trim() });
+    btn.disabled = false;
+    if (!r || !r.ok) return toast((r && r.error) || 'Impossible de lister les modèles', false);
+    fetchedModels = r.models || [];
+    mpFilter.value = '';
+    drawModelPicker();
+    mpDrop.classList.add('open');
+    mpFilter.focus();
+  };
+
+  // -- Import depuis un autre navigateur
+  main.appendChild(el('<h2 id="import">' + I('import', 18) + 'Importer depuis un autre navigateur</h2>'));
+  const im = el('<div class="card"><div class="empty">Recherche des navigateurs installés…</div></div>');
+  main.appendChild(im);
+  const imf = el('<div class="card" style="margin-top:12px"><div class="row"><div class="l">Importer un fichier de favoris<small id="imfres">Fichier HTML exporté par un navigateur (Chrome : chrome://bookmarks, menu, « Exporter les favoris ». Floorp et Firefox : Ctrl+Maj+O, « Importation et sauvegarde », « Exporter des marque-pages au format HTML »). Fonctionne même si l\'antivirus protège le profil.</small></div><button class="btn">' + I('file') + 'Choisir le fichier HTML…</button></div></div>');
+  main.appendChild(imf);
+  $('button', imf).onclick = () => pickFile('.html,.htm,text/html', (f) => {
+    if (f.size > 2e7) return toast('Fichier trop volumineux', false);
+    const rd = new FileReader();
+    rd.onload = async () => { const r = await rn.call('import_html', { html: rd.result }); $('#imfres', imf).textContent = r.error ? r.error : r.bookmarks + ' favori(s) importés.'; };
+    rd.readAsText(f);
+  });
+  const exportHelp = { 'Google Chrome': 'chrome://password-manager/settings', 'Microsoft Edge': 'edge://wallet/passwords', 'Brave': 'brave://password-manager/settings', 'Mozilla Firefox': 'about:logins', 'Floorp': 'about:logins', 'Zen Browser': 'about:logins', 'LibreWolf': 'about:logins', 'Waterfox': 'about:logins', 'Opera': 'opera://password-manager/settings', 'Opera GX': 'opera://password-manager/settings', 'Vivaldi': 'vivaldi://password-manager/settings' };
+  rn.call('import_list').then((list) => {
+    if (!list || !list.length) { im.innerHTML = '<div class="empty">Aucun autre navigateur trouvé sur cet ordinateur.</div>'; return; }
+    im.innerHTML = '';
+    const row = el('<div class="row"><div class="l">Navigateur<small>Favoris et historique, sans doublons.</small></div><select id="imsrc" data-noi18n></select></div>');
+    list.forEach((b) => { const o = document.createElement('option'); o.value = b.id; o.textContent = b.browser + ' — ' + b.profile; o.dataset.b = b.browser; $('select', row).appendChild(o); });
+    const cb = el(toggle('Importer les favoris')), ch = el(toggle('Importer l\'historique'));
+    const go = el('<div class="row"><div class="l">Lancer l\'import<small id="imres">Ajoute les éléments cochés ci-dessus à RustNav.</small></div><button class="btn primary">' + I('import') + 'Importer</button></div>');
+    const pwr = el('<div class="row"><div class="l">Importer les mots de passe<small id="imhelp"></small></div><button class="btn">' + I('file') + 'Choisir le fichier CSV…</button></div>');
+    im.append(row, cb, ch, go, pwr);
+    $('input', cb).checked = true; $('input', ch).checked = true;
+    const sel = $('select', row);
+    const help = () => { const b = sel.selectedOptions[0].dataset.b; $('#imhelp', pwr).textContent = 'Dans ' + b + ', ouvrez ' + (exportHelp[b] || 'le gestionnaire de mots de passe') + ', choisissez « Exporter », puis sélectionnez le fichier ici. Supprimez-le ensuite : il n\'est pas chiffré.'; };
+    sel.onchange = help; help();
+    const btn = $('button', go);
+    btn.onclick = async () => {
+      btn.disabled = true; $('#imres', go).textContent = 'Import en cours…';
+      const r = await rn.call('import_run', { id: sel.value, bookmarks: $('input', cb).checked, history: $('input', ch).checked });
+      btn.disabled = false;
+      $('#imres', go).textContent = r.error && !r.bookmarks && !r.history ? r.error : r.bookmarks + ' favori(s) et ' + r.history + ' page(s) d\'historique importés.' + (r.error ? ' ' + r.error : '');
+    };
+    $('button', pwr).onclick = () => pickFile('.csv,text/csv', (f) => {
+      if (f.size > 20e6) return toast('Fichier trop volumineux', false);
+      const rd = new FileReader();
+      rd.onload = async () => { const n = await rn.call('pw_import', { csv: rd.result }); n ? toast(n + ' mot(s) de passe importé(s)') : toast('Aucun mot de passe trouvé dans ce fichier', false); };
+      rd.readAsText(f);
+    });
+    if (hash === 'import') setTimeout(() => document.getElementById('import').scrollIntoView(), 50);
+  });
+
+  // -- Mots de passe & téléchargements
+  main.appendChild(el('<h2 id="autofill">' + I('key', 18) + 'Saisie automatique et mots de passe</h2>'));
+  const pw = el('<div class="card"></div>');
+  const rp = el(toggle('Proposer d\'enregistrer les mots de passe', 'Chiffrés sur ce PC (AES-256) ; les afficher ou les exporter demande votre code Windows.')); pw.appendChild(rp);
+  pw.appendChild(el('<div class="row"><div class="l">Gestionnaire de mots de passe</div><button class="btn" onclick="location.href=\'/passwords\'">' + I('external') + 'Ouvrir</button></div>'));
+  main.appendChild(pw);
+  bindToggle(rp, 'passwords_enabled', () => s.passwords_enabled);
+  main.appendChild(el('<h2>' + I('download', 18) + 'Téléchargements</h2>'));
+  const dl = el('<div class="card"><div class="row"><div class="l">Emplacement<small>Vide = dossier Téléchargements de l\'utilisateur</small></div><input type="text" id="dld" placeholder="Téléchargements (par défaut)"></div></div>');
+  main.appendChild(dl);
+  $('#dld', dl).value = s.downloads_dir; $('#dld', dl).onchange = (e) => saveSettings({ downloads_dir: e.target.value.trim() });
+
+  // -- Mises à jour
+  main.appendChild(el('<h2 id="updates">' + I('update', 18) + 'Mises à jour</h2>'));
+  const up = el('<div class="card"></div>');
+  const ru = el(toggle('Rechercher et installer les mises à jour automatiquement', 'Vérification au démarrage puis toutes les 6 heures. Les fichiers sont vérifiés (SHA-256 + signature) avant installation.')); up.appendChild(ru);
+  up.appendChild(el('<div class="row"><div class="l">Version installée et recherche manuelle</div><button class="btn" onclick="location.href=\'/about\'">À propos</button></div>'));
+  main.appendChild(up);
+  bindToggle(ru, 'auto_update', () => s.auto_update);
+
+  // -- Confidentialité
+  main.appendChild(el('<h2 id="privacy">' + I('shield', 18) + 'Confidentialité et sécurité</h2>'));
+  const pr = el('<div class="card"></div>');
+  const rab = el('<div class="row" id="adrow"><div class="l">Bloquer les publicités et traqueurs (uBlock Origin Lite)<small id="adst"></small></div><button class="btn" id="addash">' + I('external') + 'Tableau de bord</button><label class="switch"><input type="checkbox" id="adsw"><span></span></label></div>');
+  pr.appendChild(rab);
+  pr.appendChild(el('<div class="row col"><div class="l">Effacer les données de navigation</div><div style="display:flex;gap:18px;flex-wrap:wrap" id="clrbox"><label><input type="checkbox" value="history" checked> Historique</label><label><input type="checkbox" value="cookies" checked> Cookies et données de sites</label><label><input type="checkbox" value="cache" checked> Images et fichiers en cache</label><label><input type="checkbox" value="downloads"> Historique des téléchargements</label></div><div><button class="btn primary" id="clr">' + I('trash') + 'Effacer les données</button></div></div>'));
+  main.appendChild(pr);
+  $('#clr', pr).onclick = async () => { const what = Array.from(pr.querySelectorAll('#clrbox input:checked')).map((i) => i.value); await rn.call('clear_data', { what }); toast('Données effacées'); };
+  const renderAd = (st) => {
+    if (!st) return;
+    if (!st.supported) { rab.style.display = 'none'; return; }
+    $('#adsw').checked = !!st.enabled;
+    const t = $('#adst');
+    t.className = st.error ? 'err' : '';
+    t.textContent = st.error ? st.error
+      : st.busy ? (st.installed ? 'Application du réglage…' : 'Installation de uBlock Origin Lite en arrière-plan…')
+      : st.installed ? (st.enabled ? 'Actif : les publicités et traqueurs sont bloqués.' : 'Désactivé : l\'extension est installée mais en pause.')
+      : (st.enabled ? 'Installation au prochain démarrage.' : 'Désactivé.');
+    $('#addash').disabled = !st.installed || !st.enabled;
+  };
+  rn.handlers.adblock = renderAd;
+  $('#adsw').onchange = async (e) => renderAd(await rn.call('adblock_toggle', { enabled: e.target.checked }));
+  $('#addash').onclick = () => rn.post({ cmd: 'adblock_options' });
+  renderAd(await rn.call('get', { what: 'adblock' }));
+
+  if (hash) { const t = document.getElementById(hash); if (t) setTimeout(() => t.scrollIntoView(), 50); }
+}
+
+// ------------------------------------------------------------------ Points de restauration & Groupes permanents
+async function pageSessions() {
+  const GCOL = { blue: '#3b82f6', red: '#ef4444', green: '#10b981', yellow: '#eab308', purple: '#a855f7', pink: '#ec4899', cyan: '#06b6d4', orange: '#f97316', grey: '#6b7280' };
+  const reasonLabel = { crash: 'Fermeture brusque', manual: 'Point manuel', exit: 'Fermeture', auto: 'Automatique' };
+  main.innerHTML = '<h1>Points de restauration & groupes permanents</h1>' +
+    '<div class="tools"><button class="btn primary" id="mkpt">' + I('plus') + 'Créer un point de restauration</button><button class="btn" id="mkgrp">' + I('layers') + 'Nouveau groupe permanent</button></div>' +
+    '<h2>' + I('layers', 18) + 'Groupes d\'onglets permanents (Gel RAM)</h2><div class="card" id="grps"></div>' +
+    '<h2>' + I('archive', 18) + 'Historique des points de restauration</h2><div class="card" id="pts"></div>';
+  const load = async () => {
+    const data = (await rn.call('get', { what: 'sessions' })) || { history: [], groups: [] };
+    const grps = $('#grps'); grps.innerHTML = '';
+    if (!data.groups || !data.groups.length) {
+      grps.innerHTML = '<div class="empty">Aucun groupe permanent. Faites un clic droit sur un onglet → « Nouveau groupe permanent… » pour créer un groupe permanent.</div>';
+    } else {
+      data.groups.forEach((g) => {
+        const row = el('<div class="item"><span style="width:12px;height:12px;border-radius:50%;flex:none;background:' + (GCOL[g.color] || GCOL.blue) + '"></span><div class="t"><div><b></b> <span class="pill">' + (g.tabs || []).length + ' onglet(s)</span></div><div class="u"></div></div><button class="btn" title="Geler tous les onglets">' + I('snowflake', 14) + 'Geler</button><button class="btn" title="Dégeler tous les onglets">' + I('zap', 14) + 'Dégeler</button><button class="icon-btn" title="Supprimer le groupe">' + I('trash', 16) + '</button></div>');
+        $('b', row).textContent = g.name;
+        $('.u', row).textContent = (g.tabs || []).map((t) => t.title || rn.host(t.url)).join(' · ') || 'Groupe vide';
+        const [bf, bu, bx] = row.querySelectorAll('button');
+        bf.onclick = async () => { await rn.call('group_freeze_all', { id: g.id }); toast('Groupe gelé'); };
+        bu.onclick = async () => { await rn.call('group_unfreeze_all', { id: g.id }); toast('Groupe dégelé'); };
+        bx.onclick = async () => { if (await confirmBox('Supprimer le groupe « ' + g.name + ' » ?', 'Les onglets resteront ouverts mais le groupe sera supprimé.', 'Supprimer')) { await rn.call('group_delete', { id: g.id, close_tabs: false }); load(); } };
+        grps.appendChild(row);
+      });
+    }
+    const pts = $('#pts'); pts.innerHTML = '';
+    if (!data.history || !data.history.length) {
+      pts.innerHTML = '<div class="empty">Aucun point de restauration enregistré pour le moment.</div>';
+    } else {
+      data.history.forEach((s) => {
+        const dt = new Date(s.ts).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const row = el('<div class="dev-row"><div class="dev-hd">' + I(s.reason === 'crash' ? 'warning' : 'archive', 18) + '<div class="l"><b></b> <span class="pill">' + rn.esc(reasonLabel[s.reason] || s.reason) + '</span> <span class="pill">' + (s.tabs || []).length + ' onglet(s)</span><small></small></div><button class="btn primary" data-rf="1">' + I('undo', 14) + 'Restaurer</button><button class="icon-btn" data-rm="1" title="Supprimer">' + I('trash', 16) + '</button></div><div class="dev-tabs"></div></div>');
+        $('.l b', row).textContent = s.label || 'Session';
+        $('.l small', row).textContent = dt;
+        const hd = $('.dev-hd', row), tbox = $('.dev-tabs', row);
+        hd.onclick = (e) => { if (e.target.closest('button')) return; row.classList.toggle('open'); };
+        $('[data-rf]', row).onclick = async (e) => { e.stopPropagation(); await rn.call('session_restore', { id: s.id, freeze: true }); toast('Session restaurée'); };
+        $('[data-rm]', row).onclick = async (e) => { e.stopPropagation(); await rn.call('session_delete', { id: s.id }); load(); };
+        (s.tabs || []).forEach((t) => {
+          const tr = el('<div class="dev-tab"><img><span class="tt"></span><span class="tu"></span></div>');
+          $('img', tr).src = icon(t.url); $('img', tr).onerror = function () { this.onerror = null; this.src = rn.letterIcon(t.url); };
+          $('.tt', tr).textContent = t.title || t.url;
+          $('.tu', tr).textContent = rn.host(t.url);
+          tr.onclick = () => rn.post({ cmd: 'open_url', url: t.url, new_tab: true });
+          tbox.appendChild(tr);
+        });
+        pts.appendChild(row);
+      });
+    }
+  };
+  $('#mkpt').onclick = async () => {
+    const r = await ask('Créer un point de restauration', [{ label: 'Nom du point (ex. Travail projet, Avant mise à jour…)', value: '' }], { ok: 'Créer' });
+    if (r) { await rn.call('session_create_point', { label: r[0] }); load(); }
+  };
+  $('#mkgrp').onclick = async () => {
+    const r = await ask('Nouveau groupe permanent', [{ label: 'Nom du groupe', value: '' }], { ok: 'Créer' });
+    if (r) { await rn.call('group_create', { name: r[0] || 'Groupe', color: 'blue' }); load(); }
+  };
+  load();
+}
+
+// ------------------------------------------------------------------ Historique
+async function pageHistory() {
+  main.innerHTML = '<h1>Historique</h1><input class="search" id="q" placeholder="Rechercher dans l\'historique"><div class="tools"><button class="btn" id="clr">' + I('trash') + 'Effacer les données de navigation…</button></div><div class="card" id="list"></div>';
+  const load = async () => {
+    const items = (await rn.call('get', { what: 'history', q: $('#q').value })) || [];
+    const list = $('#list'); list.innerHTML = '';
+    if (!items.length) { list.innerHTML = '<div class="empty">Aucun élément.</div>'; return; }
+    let day = '';
+    items.forEach((h) => {
+      const d = fmtDay(h.ts);
+      if (d !== day) { day = d; list.appendChild(el('<div class="day">' + rn.esc(d) + '</div>')); }
+      const it = el('<div class="item"><span class="time"></span><img><div class="t"><div><a></a></div><div class="u"></div></div><button class="icon-btn" title="Supprimer">' + I('x', 16) + '</button></div>');
+      $('.time', it).textContent = fmtTime(h.ts);
+      $('img', it).src = icon(h.url); $('img', it).onerror = function () { this.onerror = null; this.src = rn.letterIcon(h.url); };
+      $('a', it).textContent = h.title || h.url; $('.u', it).textContent = rn.host(h.url);
+      $('a', it).onclick = (e) => rn.post({ cmd: 'open_url', url: h.url, new_tab: true });
+      $('button', it).onclick = async () => { await rn.call('history_remove', { url: h.url }); it.remove(); };
+      list.appendChild(it);
+    });
+  };
+  let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 200); };
+  $('#clr').onclick = () => (location.href = '/settings#privacy');
+  load();
+}
+
+// ------------------------------------------------------------------ Favoris
+async function pageBookmarks() {
+  main.innerHTML = '<h1>Favoris</h1><input class="search" id="q" placeholder="Rechercher dans les favoris"><div class="tools"><button class="btn" id="add">' + I('plus') + 'Ajouter un favori</button><button class="btn" id="addf">' + I('folder') + 'Ajouter un dossier</button><button class="btn" id="imp">' + I('import') + 'Importer depuis un autre navigateur</button></div><h2>Barre de favoris</h2><div class="card tree" id="bar"></div><h2>Autres favoris</h2><div class="card tree" id="other"></div>';
+  const load = async () => {
+    const b = await rn.call('get', { what: 'bookmarks' });
+    const q = $('#q').value.toLowerCase();
+    const render = (box, list, parent) => {
+      box.innerHTML = '';
+      const walk = (items, depth) => items.forEach((x) => {
+        const match = !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q);
+        if (match || !x.url) {
+          const it = el('<div class="item"><img><div class="t"><div><a></a></div><div class="u"></div></div><button class="icon-btn" title="Modifier">' + I('edit', 16) + '</button><button class="icon-btn" title="Supprimer">' + I('trash', 16) + '</button></div>');
+          it.style.setProperty('--d', depth);
+          $('img', it).src = x.url ? icon(x.url) : FOLDER;
+          $('img', it).onerror = function () { this.src = GLOBE; };
+          $('a', it).textContent = x.title || x.url; $('.u', it).textContent = x.url || ((x.children || []).length + ' élément(s)');
+          if (x.url) $('a', it).onclick = () => rn.post({ cmd: 'open_url', url: x.url, new_tab: true });
+          const [eb, db] = it.querySelectorAll('button');
+          eb.onclick = async () => { const r = await ask('Modifier', x.url ? [{ label: 'Nom', value: x.title }, { label: 'URL', value: x.url }] : [{ label: 'Nom', value: x.title }]); if (r) { await rn.call('bookmark_update', { id: x.id, title: r[0], url: r[1] || null }); load(); } };
+          db.onclick = async () => { await rn.call('bookmark_remove', { id: x.id }); load(); };
+          box.appendChild(it);
+        }
+        if (x.children) walk(x.children, depth + 1);
+      });
+      walk(list, 0);
+      if (!box.children.length) box.innerHTML = '<div class="empty">Aucun favori.</div>';
+    };
+    render($('#bar'), b.bar, 0); render($('#other'), b.other, 1);
+  };
+  $('#q').oninput = load;
+  $('#add').onclick = async () => { const r = await ask('Ajouter un favori', [{ label: 'Nom' }, { label: 'URL', value: 'https://' }]); if (r) { await rn.call('bookmark_add', { parent: 0, title: r[0], url: r[1] }); load(); } };
+  $('#addf').onclick = async () => { const r = await ask('Nouveau dossier', [{ label: 'Nom', value: 'Nouveau dossier' }]); if (r) { await rn.call('bookmark_add', { parent: 0, title: r[0] }); load(); } };
+  $('#imp').onclick = () => { location.href = '/settings#import'; };
+  load();
+}
+
+// ------------------------------------------------------------------ Mots de passe (façon Gestionnaire de mots de passe Google)
+const siteKey = (origin) => rn.host(origin).replace(/^www\./, '');
+async function pagePasswords() {
+  main.classList.add('wide');
+  // Barre latérale propre au gestionnaire (comme passwords.google.com)
+  const nav = $('#nav');
+  nav.classList.add('pm-side');
+  nav.innerHTML = '<div class="brand"><span class="logo"></span>Mots de passe</div>' +
+    '<a data-v="list">' + I('key', 18) + 'Mots de passe</a>' +
+    '<a data-v="checkup">' + I('shield', 18) + 'Vérification</a>' +
+    '<a data-v="settings">' + I('settings', 18) + 'Paramètres</a>' +
+    '<div class="sep"></div><a class="back" href="/settings">' + I('chevron-left', 18) + 'Paramètres du navigateur</a>';
+  let all = [];
+  let q = '';
+  const load = async () => { all = (await rn.call('get', { what: 'passwords' })) || []; };
+  const groups = () => {
+    const m = new Map();
+    all.forEach((c) => { const k = siteKey(c.origin); if (!m.has(k)) m.set(k, []); m.get(k).push(c); });
+    return Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  };
+  const go = (v) => { location.hash = v; };
+  const setNav = (v) => nav.querySelectorAll('a[data-v]').forEach((a) => a.classList.toggle('on', a.dataset.v === v.split('=')[0].replace('site', 'list')));
+  nav.querySelectorAll('a[data-v]').forEach((a) => (a.onclick = () => go(a.dataset.v)));
+  const favicon = (img, origin) => { img.src = icon(origin); img.onerror = function () { this.onerror = null; this.src = rn.letterIcon(origin); }; };
+  const credDialog = (title, c = {}, withSite) => ask(title, (withSite ? [{ label: 'Site (URL)', value: c.origin || 'https://' }] : []).concat([
+    { label: 'Nom d\'utilisateur', value: c.username || '' },
+    { label: 'Mot de passe', value: c.password || '', type: 'password' },
+    { label: 'Note', value: c.note || '', area: true },
+  ]), {
+    ok: 'Enregistrer',
+    validate: (v) => {
+      if (withSite) { const u = v[0].trim(); if (!/^(https?:\/\/)?[^\s/]+\.[^\s/]+/.test(u) && !/^(https?:\/\/)?localhost/.test(u)) return 'Adresse de site invalide.'; }
+      if (!v[withSite ? 2 : 1]) return 'Le mot de passe est obligatoire.';
+      return '';
+    },
+  });
+  const addCred = async (origin) => {
+    const r = await credDialog('Ajouter un mot de passe', { origin }, true);
+    if (!r) return;
+    const ok = await rn.call('pw_add', { url: r[0].trim(), username: r[1], password: r[2], note: r[3] });
+    if (!ok) return toast('Site ou mot de passe invalide', false);
+    toast('Mot de passe ajouté'); await load(); route();
+  };
+  const editCred = async (c) => {
+    const p = await rn.call('pw_reveal', { id: c.id });
+    if (p == null) return false;
+    const r = await credDialog('Modifier — ' + siteKey(c.origin), { username: c.username, password: p || '', note: c.note });
+    if (!r) return false;
+    await rn.call('pw_update', { id: c.id, username: r[0], password: r[1], note: r[2] });
+    toast('Modifications enregistrées'); await load(); return true;
+  };
+  const delCred = async (c) => {
+    if (!(await confirmBox('Supprimer le mot de passe ?', 'Le mot de passe de ' + (c.username || '(sans nom d\'utilisateur)') + ' sur ' + siteKey(c.origin) + ' sera supprimé définitivement.', 'Supprimer'))) return false;
+    await rn.call('pw_delete', { id: c.id }); toast('Mot de passe supprimé'); await load(); return true;
+  };
+
+  // --- Liste
+  const viewList = () => {
+    main.innerHTML = '<div class="pm-head"><h1>Mots de passe</h1><button class="btn primary" id="add">' + I('plus') + 'Ajouter</button></div><input class="search" id="q" placeholder="Rechercher des mots de passe"><div class="card" id="list"></div><p class="muted" style="font-size:12px;margin-top:14px">' + I('lock', 14) + ' Les mots de passe sont chiffrés sur cet appareil avec la protection des données Windows (DPAPI), liés à votre compte utilisateur.</p>';
+    const inp = $('#q'); inp.value = q;
+    const render = () => {
+      const list = $('#list'); list.innerHTML = '';
+      const ql = q.toLowerCase();
+      const gs = groups().filter(([k, cs]) => !ql || k.includes(ql) || cs.some((c) => (c.username || '').toLowerCase().includes(ql) || (c.note || '').toLowerCase().includes(ql)));
+      if (!gs.length) { list.innerHTML = '<div class="empty">' + (all.length ? 'Aucun résultat.' : 'Aucun mot de passe enregistré. Ils apparaîtront ici lorsque vous les enregistrerez, ou importez-les depuis Paramètres.') + '</div>'; return; }
+      gs.forEach(([k, cs]) => {
+        const it = el('<div class="site"><img><div class="t"><b></b><small></small></div>' + I('chevron-right', 18) + '</div>');
+        favicon($('img', it), cs[0].origin);
+        $('b', it).textContent = k;
+        $('small', it).textContent = cs.length > 1 ? cs.length + ' comptes' : (cs[0].username || '(sans nom d\'utilisateur)');
+        it.onclick = () => go('site=' + encodeURIComponent(k));
+        list.appendChild(it);
+      });
+    };
+    inp.oninput = () => { q = inp.value; render(); };
+    $('#add').onclick = () => addCred('');
+    render(); inp.focus();
+  };
+
+  // --- Détail d'un site
+  const viewSite = (k) => {
+    const cs = all.filter((c) => siteKey(c.origin) === k);
+    if (!cs.length) return go('list');
+    main.innerHTML = '<div class="pm-head"><button class="icon-btn" id="bk" title="Retour">' + I('chevron-left', 20) + '</button><img id="fav" style="width:24px;height:24px"><h1></h1><button class="btn" id="add">' + I('plus') + 'Ajouter</button></div><div class="card" id="creds"></div>';
+    favicon($('#fav'), cs[0].origin); $('h1').textContent = k;
+    $('#bk').onclick = () => go('list');
+    $('#add').onclick = () => addCred(cs[0].origin);
+    const box = $('#creds');
+    cs.forEach((c) => {
+      const d = el('<div class="cred">' +
+        '<div class="field"><label>Site</label><div class="v"><a class="lnk" style="color:var(--accent);cursor:pointer"></a></div><button class="icon-btn" title="Ouvrir le site">' + I('external', 16) + '</button></div>' +
+        '<div class="field"><label>Nom d\'utilisateur</label><div class="v us"></div><button class="icon-btn" title="Copier le nom d\'utilisateur">' + I('copy', 16) + '</button></div>' +
+        '<div class="field"><label>Mot de passe</label><div class="v pw">••••••••••</div><button class="icon-btn" title="Afficher le mot de passe">' + I('eye', 16) + '</button><button class="icon-btn" title="Copier le mot de passe">' + I('copy', 16) + '</button></div>' +
+        '<div class="field"><label>Note</label><div class="v note"></div></div>' +
+        '<div class="acts"><button class="btn">' + I('edit') + 'Modifier</button><button class="btn danger">' + I('trash') + 'Supprimer</button></div></div>');
+      $('.lnk', d).textContent = c.origin;
+      $('.us', d).textContent = c.username || '(sans nom d\'utilisateur)';
+      $('.note', d).textContent = c.note || '—';
+      const [open, cu, eye, cp, ed, del] = d.querySelectorAll('button');
+      $('.lnk', d).onclick = open.onclick = () => rn.post({ cmd: 'open_url', url: c.origin, new_tab: true });
+      cu.onclick = async () => { await rn.copy(c.username || ''); toast('Nom d\'utilisateur copié'); };
+      eye.onclick = async () => {
+        const s = $('.pw', d);
+        if (s.dataset.v) { s.textContent = '••••••••••'; delete s.dataset.v; eye.innerHTML = I('eye', 16); eye.title = 'Afficher le mot de passe'; }
+        else { const v = await rn.call('pw_reveal', { id: c.id }); if (v == null) return; s.textContent = v; s.dataset.v = 1; eye.innerHTML = I('eye-off', 16); eye.title = 'Masquer le mot de passe'; }
+      };
+      cp.onclick = async () => { const v = await rn.call('pw_reveal', { id: c.id }); if (v == null) return; await rn.copy(v); toast('Mot de passe copié'); };
+      ed.onclick = async () => { if (await editCred(c)) viewSite(k); };
+      del.onclick = async () => { if (await delCred(c)) route(); };
+      box.appendChild(d);
+    });
+  };
+
+  // --- Vérification (calcul local : faibles + réutilisés)
+  const viewCheckup = async () => {
+    main.innerHTML = '<div class="pm-head"><h1>Vérification des mots de passe</h1><button class="btn" id="again">' + I('reload') + 'Vérifier à nouveau</button></div><div class="card" id="chk"><div class="empty">Analyse en cours…</div></div>';
+    $('#again').onclick = () => viewCheckup();
+    const r = (await rn.call('get', { what: 'pw_check' })) || { weak: [], reused: [], total: 0 };
+    const byId = Object.fromEntries(all.map((c) => [c.id, c]));
+    const box = $('#chk'); box.innerHTML = '';
+    const reusedIds = r.reused.flat();
+    const row = (cls, ic, title, sub) => el('<div class="chk"><div class="ic ' + cls + '">' + I(ic, 20) + '</div><div class="t"><b>' + rn.esc(title) + '</b><small>' + rn.esc(sub) + '</small></div></div>');
+    const list = (ids) => {
+      const c = el('<div></div>');
+      ids.map((id) => byId[id]).filter(Boolean).forEach((x) => {
+        const it = el('<div class="item sub"><img><div class="t"><div><b></b></div><div class="u"></div></div><button class="btn">' + I('edit') + 'Modifier</button><button class="icon-btn" title="Ouvrir le site">' + I('external', 16) + '</button></div>');
+        favicon($('img', it), x.origin); $('b', it).textContent = siteKey(x.origin); $('.u', it).textContent = x.username || '(sans nom d\'utilisateur)';
+        const [ed, op] = it.querySelectorAll('button');
+        ed.onclick = async () => { if (await editCred(x)) viewCheckup(); };
+        op.onclick = () => rn.post({ cmd: 'open_url', url: x.origin, new_tab: true });
+        c.appendChild(it);
+      });
+      return c;
+    };
+    if (!r.total) { box.innerHTML = '<div class="empty">Aucun mot de passe à vérifier.</div>'; return; }
+    box.appendChild(row('na', 'info', 'Mots de passe compromis : vérification non disponible', 'La comparaison avec les fuites de données nécessite un service en ligne ; RustNav ne transmet pas vos mots de passe. Seules les vérifications locales sont effectuées.'));
+    box.appendChild(row(r.reused.length ? 'bad' : 'good', r.reused.length ? 'warning' : 'check', r.reused.length ? reusedIds.length + ' mots de passe réutilisés' : 'Aucun mot de passe réutilisé', r.reused.length ? 'Utilisez un mot de passe différent pour chaque site (' + r.reused.length + ' groupe(s) identique(s)).' : 'Chaque compte utilise un mot de passe unique.'));
+    if (r.reused.length) r.reused.forEach((g) => box.appendChild(list(g)));
+    box.appendChild(row(r.weak.length ? 'bad' : 'good', r.weak.length ? 'warning' : 'check', r.weak.length ? r.weak.length + (r.weak.length > 1 ? ' mots de passe faibles' : ' mot de passe faible') : 'Aucun mot de passe faible', r.weak.length ? 'Mots de passe courts, peu variés ou faciles à deviner. Choisissez au moins 12 caractères mélangeant lettres, chiffres et symboles.' : 'Vos mots de passe semblent robustes.'));
+    if (r.weak.length) box.appendChild(list(r.weak));
+  };
+
+  // --- Paramètres
+  const viewSettings = async () => {
+    const s = await rn.call('get', { what: 'settings' });
+    main.innerHTML = '<div class="pm-head"><h1>Paramètres</h1></div>';
+    const c1 = el('<div class="card"></div>');
+    const ro = el(toggle('Proposer d\'enregistrer les mots de passe', 'RustNav propose d\'enregistrer vos identifiants quand vous vous connectez à un site.'));
+    const ra = el(toggle('Connexion automatique', 'Remplit automatiquement l\'identifiant lorsqu\'un seul compte est enregistré pour le site (désactivé en navigation privée).'));
+    c1.appendChild(ro); c1.appendChild(ra); main.appendChild(c1);
+    bindToggle(ro, 'passwords_enabled', () => s.passwords_enabled);
+    bindToggle(ra, 'passwords_autosignin', () => s.passwords_autosignin);
+
+    main.appendChild(el('<h2>' + I('key', 18) + 'Clés d\'accès (passkeys)</h2>'));
+    const ck = el('<div class="card"><div class="row"><div class="l">Se connecter sans mot de passe<small>Quand un site propose une clé d\'accès, Windows Hello la crée et vous demande votre code. Elles sont gardées par Windows.</small></div><button class="btn">' + I('external') + 'Gérer dans Windows</button></div></div>');
+    main.appendChild(ck);
+    $('button', ck).onclick = () => rn.post({ cmd: 'open_passkeys' });
+
+    main.appendChild(el('<h2>' + I('import', 18) + 'Importer et exporter</h2>'));
+    const c2 = el('<div class="card"></div>');
+    c2.appendChild(el('<div class="row"><div class="l">Importer depuis Google<small>Récupérez les mots de passe de votre compte Google (Chrome, Android).</small></div><button class="btn primary" id="gimp">' + I('external') + 'Importer depuis Google</button></div>'));
+    const hint = el('<div class="hint" id="ghint" style="display:none">' + I('info', 20) + '<div><b>Un onglet passwords.google.com vient de s\'ouvrir.</b><ol><li>Connectez-vous si besoin, puis cliquez sur <b>Exporter</b> dans « Exporter les mots de passe » et confirmez.</li><li>Un fichier <b>Mots de passe Google.csv</b> est téléchargé (dossier Téléchargements).</li><li>Revenez ici et sélectionnez ce fichier :</li></ol><div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn primary" id="gfile">' + I('file') + 'Choisir le fichier CSV…</button><span class="muted" style="font-size:12px">Pensez à supprimer le fichier CSV après l\'import : il contient vos mots de passe en clair.</span></div></div></div>');
+    c2.appendChild(hint);
+    c2.appendChild(el('<div class="row"><div class="l">Importer des mots de passe<small>Fichier CSV au format Google / Chrome / Edge (name, url, username, password, note).</small></div><button class="btn" id="imp">' + I('upload') + 'Sélectionner un fichier</button></div>'));
+    c2.appendChild(el('<div class="row"><div class="l">Exporter les mots de passe<small>Fichier CSV non chiffré, lisible par tous ceux qui y ont accès.</small></div><button class="btn" id="exp">' + I('download') + 'Télécharger le fichier</button></div>'));
+    main.appendChild(c2);
+    const doImport = () => pickFile('.csv,text/csv', (f) => {
+      if (f.size > 20e6) return toast('Fichier trop volumineux', false);
+      const rd = new FileReader();
+      rd.onload = async () => { const n = await rn.call('pw_import', { csv: rd.result }); await load(); n ? toast(n + ' mot(s) de passe importé(s)') : toast('Aucun mot de passe trouvé dans ce fichier', false); };
+      rd.readAsText(f);
+    });
+    $('#gimp').onclick = () => { hint.style.display = ''; rn.post({ cmd: 'open_url', url: 'https://passwords.google.com/options?ep=1', new_tab: true }); };
+    $('#gfile').onclick = doImport;
+    $('#imp').onclick = doImport;
+    $('#exp').onclick = async () => {
+      if (!(await confirmBox('Exporter les mots de passe ?', 'Le fichier contiendra vos ' + all.length + ' mots de passe en clair. Toute personne ayant accès au fichier pourra les lire.', 'Exporter'))) return;
+      const csv = await rn.call('pw_export');
+      if (csv != null) download('RustNav-mots-de-passe.csv', csv);
+    };
+
+    main.appendChild(el('<h2>' + I('x', 18) + 'Sites jamais enregistrés</h2>'));
+    const c3 = el('<div class="card" id="never"></div>'); main.appendChild(c3);
+    const drawNever = async () => {
+      const ns = (await rn.call('get', { what: 'pw_never' })) || [];
+      c3.innerHTML = '';
+      if (!ns.length) { c3.innerHTML = '<div class="empty">Les sites pour lesquels vous avez choisi « Jamais » apparaîtront ici.</div>'; return; }
+      ns.forEach((o) => {
+        const it = el('<div class="item"><img><div class="t"><div></div></div><button class="icon-btn" title="Retirer">' + I('x', 16) + '</button></div>');
+        favicon($('img', it), o); $('.t div', it).textContent = siteKey(o);
+        $('button', it).onclick = async () => { await rn.call('pw_never_remove', { origin: o }); drawNever(); };
+        c3.appendChild(it);
+      });
+    };
+    drawNever();
+  };
+
+  const route = () => {
+    const h = location.hash.slice(1) || 'list';
+    setNav(h);
+    if (h.startsWith('site=')) viewSite(decodeURIComponent(h.slice(5)));
+    else if (h === 'checkup') viewCheckup();
+    else if (h === 'settings') viewSettings();
+    else viewList();
+  };
+  window.addEventListener('hashchange', route);
+  await load();
+  route();
+}
+
+// ------------------------------------------------------------------ Téléchargements
+async function pageDownloads() {
+  main.innerHTML = '<h1>Téléchargements</h1><div class="card" id="list"></div>';
+  const load = async () => {
+    const items = (await rn.call('get', { what: 'downloads' })) || [];
+    const list = $('#list'); list.innerHTML = '';
+    if (!items.length) { list.innerHTML = '<div class="empty">Aucun fichier téléchargé.</div>'; return; }
+    items.forEach((d) => {
+      const name = d.path.split(/[\\/]/).pop();
+      const it = el('<div class="item"><div class="t"><div><b></b> <span class="pill"></span></div><div class="u"></div></div><button class="btn">Ouvrir</button><button class="btn">' + I('folder-open') + 'Dossier</button><button class="icon-btn" title="Retirer">' + I('x', 16) + '</button></div>');
+      $('b', it).textContent = name; $('.u', it).textContent = d.url;
+      $('.pill', it).textContent = d.state === 'done' ? 'Terminé' : d.state === 'progress' ? 'En cours…' : 'Échec';
+      const [o, f, x] = it.querySelectorAll('button');
+      o.onclick = () => rn.post({ cmd: 'dl_open', id: d.id }); f.onclick = () => rn.post({ cmd: 'dl_folder', id: d.id });
+      x.onclick = async () => { await rn.call('dl_remove', { id: d.id }); load(); };
+      if (d.state !== 'done') o.disabled = true;
+      list.appendChild(it);
+    });
+  };
+  load(); setInterval(load, 3000);
+}
+
+// ------------------------------------------------------------------ Extensions
+async function pageExtensions() {
+  main.innerHTML = '<h1>Extensions</h1><div class="tools"><button class="btn primary" id="store">' + I('external') + 'Ouvrir le Chrome Web Store</button><button class="btn" id="unpacked">' + I('folder') + 'Charger l\'extension non empaquetée…</button><button class="btn" id="byid">' + I('download') + 'Installer par ID / URL</button></div><div class="card" id="list"></div><p class="muted" style="font-size:12px;margin-top:14px">Sur une fiche du Chrome Web Store, cliquez sur « Ajouter à RustNav » (barre d\'adresse ou bouton bleu en bas de la page). Les extensions Manifest V2 et V3 compatibles WebView2 sont prises en charge (bloqueurs de pub, gestionnaires de mots de passe, outils de développement…).</p>';
+  const load = async () => {
+    const exts = (await rn.call('get', { what: 'extensions' })) || [];
+    const list = $('#list'); list.innerHTML = '';
+    if (!exts.length) { list.innerHTML = '<div class="empty">Aucune extension installée.</div>'; return; }
+    exts.forEach((e) => {
+      const it = el('<div class="ext"><img><div class="t"><b></b> <span class="pill"></span><p></p><p class="muted" style="font-size:11px"></p><div style="margin-top:10px;display:flex;gap:8px"><button class="btn">Détails / options</button><button class="btn danger">' + I('trash') + 'Supprimer</button></div></div><label class="switch"><input type="checkbox"><span></span></label></div>');
+      $('img', it).src = e.icon || GLOBE;
+      $('b', it).textContent = e.name; $('.pill', it).textContent = e.version || '';
+      $('p', it).textContent = e.description || ''; it.querySelectorAll('p')[1].textContent = 'ID : ' + e.id;
+      const [opt, rm] = it.querySelectorAll('button');
+      opt.onclick = () => e.options ? rn.post({ cmd: 'ext_options', id: e.id, page: e.options }) : e.popup ? rn.post({ cmd: 'ext_options', id: e.id, page: e.popup }) : toast('Pas de page d\'options', false);
+      rm.onclick = async () => { if (await confirmBox('Supprimer « ' + e.name + ' » ?', 'L\'extension et ses données seront supprimées.', 'Supprimer')) { await rn.call('ext_remove', { id: e.id }); setTimeout(load, 600); } };
+      const sw = $('input', it); sw.checked = e.enabled;
+      sw.onchange = () => rn.call('ext_enable', { id: e.id, enabled: sw.checked });
+      list.appendChild(it);
+    });
+  };
+  $('#store').onclick = () => rn.post({ cmd: 'open_url', url: 'https://chromewebstore.google.com/', new_tab: true });
+  $('#unpacked').onclick = async () => { const r = await ask('Charger une extension non empaquetée', [{ label: 'Chemin du dossier contenant manifest.json', value: '' }]); if (r) { const x = await rn.call('ext_load_unpacked', { path: r[0] }); x.ok ? (toast('Installation…'), setTimeout(load, 1500)) : toast(x.error, false); } };
+  $('#byid').onclick = async () => { const r = await ask('Installer depuis le Chrome Web Store', [{ label: 'ID (32 lettres) ou URL de la fiche' }]); if (r) { const m = r[0].match(/[a-p]{32}/); if (!m) return toast('ID invalide', false); rn.post({ cmd: 'ext_install_store', id: m[0] }); setTimeout(load, 4000); } };
+  rn.handlers.adblock = () => setTimeout(load, 300);
+  rn.handlers.ext_changed = () => load(); // installation / suppression / (dés)activation terminée
+  load();
+}
+
+async function pageAbout() {
+  main.innerHTML = '<h1>À propos de RustNav</h1><div class="card" id="updcard"><div class="row"><div class="l"><b id="ver">RustNav</b><small id="ust"></small></div><button class="btn" id="ub2" style="display:none"></button><button class="btn primary" id="ub">Rechercher les mises à jour</button></div><div class="row col" id="unotes" style="display:none"><div class="l">Notes de version<small id="unotesd"></small></div><div id="unotest" style="white-space:pre-wrap;font-size:13px"></div></div></div><h2>Informations</h2><div class="card"><div class="row"><div class="l">Navigateur<small>Navigateur écrit en Rust (tao + wry). Moteur : Chromium (Microsoft WebView2) sous Windows, WebKit sous Linux/macOS.</small></div></div><div class="row"><div class="l">Fonctionnalités<small>Onglets, favoris, historique, téléchargements, gestionnaire de mots de passe chiffré, bloqueur de publicités (uBlock Origin Lite), extensions Chrome Web Store, navigation privée, plein écran, outils de développement, assistant IA multi-fournisseurs avec agent de contrôle du navigateur et flux d\'écran en direct.</small></div></div><div class="row"><div class="l">Auteur<small>Logiciel libre (licence MIT) créé par Tanox9090 — <a href="https://github.com/Tanox9090v2/RustNav" data-noi18n>github.com/Tanox9090v2/RustNav</a></small></div></div><div class="row"><div class="l">Données<small>Stockées localement dans le dossier RustNav de vos données d\'application.</small></div></div></div>';
+  let timer = null;
+  const render = (u) => {
+    if (!u) return;
+    $('#ver').textContent = 'RustNav ' + u.current;
+    const st = $('#ust'), b = $('#ub'), b2 = $('#ub2');
+    const busy = u.state === 'checking' || u.state === 'downloading';
+    st.className = '';
+    b.disabled = busy; b.textContent = 'Rechercher les mises à jour';
+    b.onclick = async () => { await rn.call('update_check'); poll(); };
+    b2.style.display = 'none';
+    switch (u.state) {
+      case 'checking': st.textContent = 'Recherche de mises à jour…'; break;
+      case 'downloading': st.textContent = 'Téléchargement de la version ' + u.version + '… ' + Math.round(u.progress * 100) + ' %'; break;
+      case 'uptodate': st.textContent = 'RustNav est à jour.'; st.className = 'ok'; break;
+      case 'ready':
+        st.textContent = 'Version ' + u.version + ' prête — redémarrez pour terminer la mise à jour.'; st.className = 'ok';
+        b.textContent = 'Redémarrer'; b.onclick = () => rn.post({ cmd: 'update_restart' });
+        break;
+      case 'available':
+        st.textContent = 'Nouvelle version ' + u.version + ' disponible.' + (u.error ? ' ' + u.error : '');
+        b2.style.display = ''; b2.textContent = 'Télécharger'; b2.onclick = () => rn.post({ cmd: 'open_url', url: u.download_page, new_tab: true });
+        break;
+      case 'error': st.textContent = 'Erreur : ' + u.error; st.className = 'err'; break;
+      default: st.textContent = 'Les mises à jour sont vérifiées et signées avant installation.';
+    }
+    const n = u.notes && u.version && u.state !== 'uptodate' && u.state !== 'error';
+    $('#unotes').style.display = n ? '' : 'none';
+    if (n) { $('#unotesd').textContent = 'Version ' + u.version + (u.date ? ' — ' + u.date : ''); $('#unotest').textContent = u.notes; }
+    return busy;
+  };
+  async function poll() {
+    clearTimeout(timer);
+    const busy = render(await rn.call('update_status'));
+    timer = setTimeout(poll, busy ? 700 : 3000);
+  }
+  poll();
+}
+
+rn.handlers.theme = (m) => { if (m.theme) rn.theme(m.theme); if (m.glass) rn.glass(m.glass); };
+({ settings: pageSettings, 'ai-settings': pageSettings, history: pageHistory, sessions: pageSessions, bookmarks: pageBookmarks, passwords: pagePasswords, downloads: pageDownloads, extensions: pageExtensions, about: pageAbout }[page] || pageSettings)();
+rn.call('get', { what: 'settings' }).then((s) => { if (s) { rn.theme(s.theme); if (s.glass) rn.glass(s.glass); } });
+document.title = { settings: 'Paramètres', history: 'Historique', sessions: 'Points de restauration & groupes', bookmarks: 'Favoris', passwords: 'Gestionnaire de mots de passe', downloads: 'Téléchargements', extensions: 'Extensions', about: 'À propos' }[page] || 'RustNav';
+</script>
+</body></html>

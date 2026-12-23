@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html data-theme="dark"><head><meta charset="utf-8"><title>popup</title>
+<style>
+/*COMMON_CSS*/
+html,body{height:100%;overflow:hidden;background:var(--card)}
+body{border:1px solid var(--border);border-radius:10px;overflow:auto;user-select:none}
+:root[data-glass=on] html,:root[data-glass=on] body{background:var(--g-surface-strong);background-image:var(--g-spec);backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-color:var(--g-edge)}
+.tabs-sm{display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:12px}
+.tabs-sm button{flex:1;padding:7px 8px;font-size:12px;font-weight:500;color:var(--muted)}
+.tabs-sm button.on{background:var(--accent);color:var(--accent-text)}
+.btn-full{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.cdot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+.cgrid{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.cpick{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.cpick.on{border-color:var(--text);transform:scale(1.12)}
+/* ---- Menu Assistant IA moderne */
+.ai-hd{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+.ai-hd .aic{width:34px;height:34px;border-radius:10px;background:color-mix(in srgb,var(--accent) 18%,var(--card2));border:1px solid color-mix(in srgb,var(--accent) 38%,transparent);color:var(--accent);display:flex;align-items:center;justify-content:center;flex:none}
+.ai-hd .ait{flex:1;min-width:0}
+.ai-hd .ait b{display:block;font-size:14px;font-weight:600}
+.ai-hd .ait small{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+.ai-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 14px 8px}
+.ai-card{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:10px;background:var(--card2);border:1px solid color-mix(in srgb,var(--border) 65%,transparent);color:var(--text);font-size:12px;font-weight:500;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.ai-card:hover{border-color:var(--accent);background:var(--hover)}
+.ai-card .ci{color:var(--accent);display:inline-flex;flex:none}
+.ai-card.wide{grid-column:1/-1;background:color-mix(in srgb,var(--accent) 12%,var(--card2));border-color:color-mix(in srgb,var(--accent) 38%,transparent)}
+.ai-card.wide:hover{background:color-mix(in srgb,var(--accent) 20%,var(--card2))}
+.ai-card .sub{display:block;font-size:11px;font-weight:400;color:var(--muted);margin-top:1px}
+:root[data-glass=on] .ai-card{background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .5));border-color:var(--g-edge)}
+.ai-foot{padding:4px 0 6px}
+.ai-foot .item{height:34px;padding:0 16px}
+.ai-foot .item .k{font-size:11px;padding:2px 6px;border-radius:5px;background:var(--card2);color:var(--muted)}
+.item{display:flex;align-items:center;gap:12px;height:32px;padding:0 16px;cursor:pointer;white-space:nowrap;overflow:hidden;position:relative}
+.item:hover,.item.sel{background:var(--hover)}
+.item .k{margin-left:auto;color:var(--muted);font-size:12px;padding-left:12px}
+.item img{width:16px;height:16px;flex:none;object-fit:contain}
+.item .ic{width:18px;height:18px;display:flex;align-items:center;justify-content:center;flex:none;color:var(--muted)}
+.item.folder .ic{color:var(--text)}
+.item .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.item .u{color:var(--accent);overflow:hidden;text-overflow:ellipsis;font-size:12px;min-width:0}
+.item .chev{margin-left:auto;color:var(--muted);display:flex}
+.item.dis{opacity:.45;pointer-events:none}
+.item.drop-in{box-shadow:inset 0 0 0 2px var(--accent)}
+.item.drop-before::before,.item.drop-after::after{content:"";position:absolute;left:10px;right:10px;height:2px;background:var(--accent);border-radius:2px}
+.item.drop-before::before{top:0}.item.drop-after::after{bottom:0}
+.sep{height:1px;background:var(--border);margin:6px 0}
+.pad{padding:16px 18px}
+h3{margin:0 0 14px;font-size:16px;font-weight:500;display:flex;align-items:center;gap:8px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,select{width:100%}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;align-items:center}
+.row .sp{flex:1}
+.list{padding:6px 0}
+.hdr{display:flex;align-items:center;gap:6px;height:34px;padding:0 8px;border-bottom:1px solid var(--border);font-weight:600;cursor:pointer}
+.hdr:hover{background:var(--hover)}
+.zoom{display:flex;align-items:center;gap:6px;height:36px;padding:0 16px}
+.zoom button{border:1px solid var(--border);border-radius:6px;width:30px;height:26px;display:inline-flex;align-items:center;justify-content:center}
+.zoom button:hover{background:var(--hover)}
+.ext{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px 0 16px}
+.ext:hover{background:var(--hover)}
+.ext img{width:18px;height:18px}
+.ext .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.pin{width:28px;height:28px;border-radius:50%;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.pin.on{color:var(--accent)}
+.pin:hover{background:var(--hover)}
+.tree{border:1px solid var(--border);border-radius:8px;background:var(--input);max-height:150px;overflow:auto;padding:4px 0}
+.tree .node{display:flex;align-items:center;gap:8px;height:28px;padding-right:10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree .node:hover{background:var(--hover)}
+.tree .node.on{background:var(--accent);color:var(--accent-text)}
+.tree .node i{color:inherit}
+.err{color:var(--danger);font-size:12px;min-height:16px;margin-top:6px}
+.status{display:flex;gap:8px;align-items:flex-start;margin-bottom:12px}
+.status i{margin-top:1px}
+.status.ok i{color:var(--ok)}
+.status.bad i{color:var(--danger)}
+/* ---- Design : menus aérés (hauteurs inchangées) */
+body{border-color:var(--line);border-radius:12px}
+.item{margin:0 6px;padding:0 10px;border-radius:8px}
+.ai-foot .item{padding:0 10px}
+.sep{background:var(--line)}
+.hdr{border-bottom-color:var(--line)}
+.tabs-sm{border-color:var(--line);background:var(--soft);padding:3px;gap:3px}
+.tabs-sm button{border-radius:7px}
+.ai-card{border-radius:12px;border-color:var(--line);background:var(--soft)}
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+/*COMMON_JS*/
+const root = document.getElementById('root');
+const $id = (s) => document.getElementById(s);
+let KIND = location.hash.slice(1), DATA = null;
+const close = () => rn.post({ cmd: 'popup_close' });
+let leaving = false; // vrai quand ce pop-up en ouvre un autre (pas de fermeture au blur)
+window.addEventListener('blur', () => { if (KIND !== 'suggest' && !leaving) setTimeout(() => { if (!leaving) close(); }, 60); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+document.addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+const ic = (n, s) => rn.icon(n, s || 16);
+const isInternal = (u) => /^(rnav:|http:\/\/rnav\.localhost\/)/.test(u || '');
+
+function favHtml(url) {
+  if (isInternal(url)) return ic(rn.pageIcon(url));
+  return rn.favicon(url) ? '<img>' : ic('globe');
+}
+function setFav(el, url) {
+  const img = el.querySelector('img');
+  if (!img) return;
+  img.src = rn.favicon(url);
+  img.onerror = () => { img.onerror = null; img.src = rn.letterIcon(url); };
+}
+/** Élément de menu. ic = nom d'icône (ou HTML brut si commence par « < »), '' = aucune. */
+function item(icon, text, key, fn) {
+  const d = document.createElement('div');
+  d.className = 'item';
+  d.innerHTML = '<span class="ic">' + (!icon ? '' : icon[0] === '<' ? icon : ic(icon)) + '</span><span class="t"></span>' + (key ? '<span class="k">' + rn.esc(key) + '</span>' : '');
+  d.querySelector('.t').textContent = text;
+  d.onclick = fn;
+  return d;
+}
+function sep() { const d = document.createElement('div'); d.className = 'sep'; return d; }
+function list(children) { const d = document.createElement('div'); d.className = 'list'; children.filter(Boolean).forEach((c) => d.appendChild(c)); return d; }
+const P = (o) => () => { rn.post(o); };
+
+// ---------------------------------------------------------------- Favoris : outils
+let TREE = null;
+async function loadTree() { TREE = (await rn.call('get', { what: 'bookmarks' })) || { bar: [], other: [] }; return TREE; }
+function findNode(id, lists) {
+  lists = lists || [TREE.bar || [], TREE.other || []];
+  for (const l of lists) for (const b of l) {
+    if (b.id === id) return b;
+    const r = b.children && b.children.length ? findNode(id, [b.children]) : null;
+    if (r) return r;
+  }
+  return null;
+}
+/** Dossier parent d'un id : 0 = barre, 1 = autres favoris, sinon id du dossier. */
+function parentOf(id) {
+  const walk = (l, p) => { for (const b of l) { if (b.id === id) return p; if (b.children) { const r = walk(b.children, b.id); if (r !== null) return r; } } return null; };
+  const r = walk(TREE.bar || [], 0);
+  return r !== null ? r : walk(TREE.other || [], 1);
+}
+function childrenOf(pid) { return pid === 0 ? TREE.bar || [] : pid === 1 ? TREE.other || [] : ((findNode(pid) || {}).children || []); }
+/** Liste à plat des dossiers (avec profondeur), en excluant `skip` et ses descendants. */
+function folderList(skip) {
+  const bar = [], other = [];
+  const rec = (l, depth, acc) => l.forEach((b) => { if (b.url || b.id === skip) return; acc.push({ id: b.id, title: b.title || 'Sans titre', depth }); rec(b.children || [], depth + 1, acc); });
+  rec(TREE.bar || [], 1, bar); rec(TREE.other || [], 1, other);
+  return [{ id: 0, title: 'Barre de favoris', depth: 0 }].concat(bar, [{ id: 1, title: 'Autres favoris', depth: 0 }], other);
+}
+/** Valide une URL de favori : http, https ou rnav uniquement. Renvoie l'URL normalisée ou null. */
+function cleanUrl(raw) {
+  let u = String(raw || '').trim();
+  if (!u) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) {
+    if (/\s/.test(u) || !/^[^/]+\.[^/]+|^localhost/i.test(u)) return null;
+    u = 'https://' + u;
+  }
+  try {
+    const x = new URL(u);
+    if (!['http:', 'https:', 'rnav:'].includes(x.protocol)) return null;
+    if (x.protocol !== 'rnav:' && !x.hostname) return null;
+    return x.href;
+  } catch (e) { return null; }
+}
+/** Ouvre un autre pop-up (menu contextuel, dialogue) depuis ce pop-up. */
+function reopen(kind, x, y, w, h, data) { leaving = true; rn.post({ cmd: 'popup', kind, x, y, w, h, data }); }
+function openEditor(d) {
+  const ww = (DATA && DATA._ww) || 1200;
+  reopen('bmedit', Math.max(8, (ww - 440) / 2), 96, 440, d.folder ? 360 : 430, Object.assign({ _ww: ww }, d));
+}
+const menuH = (n, s) => 16 + 32 * n + 13 * s;
+
+/** Liste des favoris d'un dossier (ou d'une liste d'ids), avec descente dans les sous-dossiers. */
+function renderFolder(pid, ids, stack) {
+  root.innerHTML = '';
+  const kids = ids ? ids.map((i) => findNode(i)).filter(Boolean) : childrenOf(pid);
+  if (stack.length) {
+    const h = document.createElement('div');
+    h.className = 'hdr';
+    const prev = stack[stack.length - 1];
+    h.innerHTML = ic('chevron-left') + '<span></span>';
+    h.querySelector('span').textContent = (findNode(pid) || {}).title || 'Dossier';
+    h.onclick = () => { const s = stack.slice(0, -1); renderFolder(prev.pid, prev.ids, s); };
+    root.appendChild(h);
+  }
+  if (!kids.length) { root.appendChild(list([item('', '(vide)', '', null)])); root.querySelector('.item').classList.add('dis'); return; }
+  let dragId = 0;
+  const l = list(kids.map((b, i) => {
+    const el = item(b.url ? favHtml(b.url) : ic('folder'), b.title || b.url || 'Sans titre', '', (e) => {
+      if (b.url) rn.post({ cmd: 'open_url', url: b.url, new_tab: e.ctrlKey });
+      else renderFolder(b.id, null, stack.concat([{ pid, ids }]));
+    });
+    if (b.url) { setFav(el, b.url); el.title = b.url; }
+    else { el.classList.add('folder'); el.insertAdjacentHTML('beforeend', '<span class="chev">' + ic('chevron-right', 14) + '</span>'); }
+    el.onauxclick = (e) => { if (e.button === 1 && b.url) rn.post({ cmd: 'open_url', url: b.url, new_tab: true }); };
+    el.oncontextmenu = (e) => {
+      e.preventDefault();
+      const ox = (DATA._x || 0) + e.clientX, oy = (DATA._y || 0) + e.clientY;
+      reopen('bmmenu', ox, oy, 300, b.url ? menuH(9, 3) : menuH(7, 2), Object.assign({}, DATA, { _x: ox, _y: oy, b, parent: ids ? 0 : pid, index: ids ? (TREE.bar || []).findIndex((x) => x.id === b.id) : i, bar: false }));
+    };
+    // glisser-déposer pour réordonner / ranger dans un sous-dossier
+    if (!ids) {
+      el.draggable = true;
+      el.ondragstart = (e) => { dragId = b.id; e.dataTransfer.setData('text/bm', String(b.id)); e.dataTransfer.effectAllowed = 'move'; };
+      el.ondragover = (e) => {
+        if (!dragId) return;
+        e.preventDefault();
+        const r = el.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
+        const z = !b.url && y > 0.25 && y < 0.75 ? 'in' : y < 0.5 ? 'before' : 'after';
+        root.querySelectorAll('.item').forEach((x) => x.classList.remove('drop-in', 'drop-before', 'drop-after'));
+        el.classList.add('drop-' + z); el.dataset.z = z;
+      };
+      el.ondragleave = () => el.classList.remove('drop-in', 'drop-before', 'drop-after');
+      el.ondrop = async (e) => {
+        e.preventDefault();
+        const z = el.dataset.z, id = dragId; dragId = 0;
+        if (!id || id === b.id) return;
+        if (z === 'in') await rn.call('bookmark_move', { id, parent: b.id });
+        else {
+          const src = kids.findIndex((x) => x.id === id);
+          let idx = i + (z === 'after' ? 1 : 0);
+          if (src >= 0 && src < idx) idx--;
+          await rn.call('bookmark_move', { id, parent: pid, index: idx });
+        }
+        await loadTree(); renderFolder(pid, ids, stack);
+      };
+      el.ondragend = () => { dragId = 0; root.querySelectorAll('.item').forEach((x) => x.classList.remove('drop-in', 'drop-before', 'drop-after')); };
+    }
+    return el;
+  }));
+  root.appendChild(l);
+  const urls = kids.filter((b) => b.url).map((b) => b.url);
+  if (!ids && urls.length > 1) { l.appendChild(sep()); l.appendChild(item('tabs', 'Tout ouvrir (' + urls.length + ')', '', P({ cmd: 'open_urls', urls }))); }
+}
+
+const R = {
+  menu(d) {
+    if (d && d.update) root.appendChild(list([item('update', 'Mise à jour disponible (' + d.update.version + ')', '', P({ cmd: 'open_internal', page: 'about' }))]));
+    root.appendChild(list([
+      item('plus', 'Nouvel onglet', 'Ctrl+T', P({ cmd: 'shortcut', k: 'Ctrl+T' })),
+      item('incognito', 'Nouvel onglet de navigation privée', 'Ctrl+Maj+N', P({ cmd: 'shortcut', k: 'Ctrl+Shift+N' })),
+      item('undo', 'Rouvrir l\'onglet fermé', 'Ctrl+Maj+T', P({ cmd: 'shortcut', k: 'Ctrl+Shift+T' })),
+      sep(),
+      item('history', 'Historique', 'Ctrl+H', P({ cmd: 'open_internal', page: 'history' })),
+      item('archive', 'Points de restauration & groupes', '', P({ cmd: 'open_internal', page: 'sessions' })),
+      item('download', 'Téléchargements', 'Ctrl+J', P({ cmd: 'open_internal', page: 'downloads' })),
+      item('bookmark', 'Favoris', 'Ctrl+Maj+O', P({ cmd: 'open_internal', page: 'bookmarks' })),
+      item('key', 'Gestionnaire de mots de passe', '', P({ cmd: 'open_internal', page: 'passwords' })),
+      item('puzzle', 'Extensions', '', P({ cmd: 'open_internal', page: 'extensions' })),
+      item('sparkle', 'Assistant IA', 'Ctrl+Maj+A', P({ cmd: 'ai_toggle' })),
+      sep(),
+      zoomRow(),
+      item('print', 'Imprimer…', 'Ctrl+P', P({ cmd: 'print' })),
+      item('search', 'Rechercher dans la page…', 'Ctrl+F', () => { close(); }),
+      item('fullscreen', 'Plein écran', 'F11', P({ cmd: 'shortcut', k: 'F11' })),
+      item('code', 'Outils de développement', 'F12', P({ cmd: 'devtools' })),
+      sep(),
+      item('settings', 'Paramètres', '', P({ cmd: 'open_internal', page: 'settings' })),
+      item('info', 'À propos de RustNav', '', P({ cmd: 'open_internal', page: 'about' })),
+      item('power', 'Quitter', '', P({ cmd: 'win_close' })),
+    ]));
+  },
+  async bookmark(d) {
+    root.innerHTML = '<div class="pad"><h3>' + ic('star-filled', 18) + '<span>Favori ajouté</span></h3><label>Nom</label><input id="t"><label>Dossier</label><select id="f"></select>' +
+      '<div class="row"><button class="btn danger" id="rm">Supprimer</button><span class="sp"></span><button class="btn" id="more">Modifier…</button><button class="btn primary" id="ok">OK</button></div></div>';
+    root.querySelector('h3 svg').style.color = 'var(--accent)';
+    const t = $id('t'), f = $id('f');
+    t.value = d.title || ''; t.focus(); t.select();
+    await loadTree();
+    const cur = parentOf(d.id);
+    folderList().forEach((x) => { const o = document.createElement('option'); o.value = x.id; o.textContent = '   '.repeat(x.depth) + x.title; if (x.id === cur) o.selected = true; f.appendChild(o); });
+    const save = async () => {
+      const o = { id: d.id, title: t.value.trim() || d.title || d.url, url: d.url };
+      if (+f.value !== cur) o.parent = +f.value;
+      await rn.call('bookmark_update', o); close();
+    };
+    $id('ok').onclick = save;
+    t.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+    $id('rm').onclick = async () => { await rn.call('bookmark_remove', { id: d.id }); close(); };
+    $id('more').onclick = async () => {
+      if (t.value.trim() && t.value !== d.title) await rn.call('bookmark_update', { id: d.id, title: t.value.trim(), url: d.url });
+      openEditor({ id: d.id });
+    };
+  },
+  /** Dialogue de création / modification d'un favori ou d'un dossier. */
+  async bmedit(d) {
+    await loadTree();
+    const node = d.id ? findNode(d.id) : null;
+    if (d.id && !node) { close(); return; }
+    const folder = node ? !node.url : !!d.folder;
+    const title = node ? (folder ? 'Renommer le dossier' : 'Modifier le favori') : (folder ? 'Nouveau dossier' : 'Ajouter un favori');
+    root.innerHTML = '<div class="pad"><h3>' + ic(folder ? 'folder' : 'bookmark', 18) + '<span></span></h3>' +
+      '<label for="t">Nom</label><input id="t" maxlength="300">' +
+      (folder ? '' : '<label for="u">URL</label><input id="u" spellcheck="false" maxlength="4000">') +
+      '<label>Dossier</label><div class="tree" id="tree"></div><div class="err" id="err"></div>' +
+      '<div class="row">' + (node ? '<button class="btn danger" id="rm">Supprimer</button>' : '') + '<span class="sp"></span><button class="btn" id="no">Annuler</button><button class="btn primary" id="ok">Enregistrer</button></div></div>';
+    root.querySelector('h3 span').textContent = title;
+    const t = $id('t'), u = $id('u'), tree = $id('tree'), err = $id('err');
+    t.value = node ? node.title : (d.title || (folder ? 'Nouveau dossier' : ''));
+    if (u) u.value = node ? node.url : (d.url || '');
+    const cur = node ? parentOf(node.id) : (d.parent != null ? d.parent : 0);
+    let sel = cur;
+    folderList(folder && node ? node.id : -1).forEach((x) => {
+      const n = document.createElement('div');
+      n.className = 'node' + (x.id === sel ? ' on' : '');
+      n.style.paddingLeft = (10 + 16 * x.depth) + 'px';
+      n.innerHTML = ic(x.id === 0 ? 'bookmark' : x.id === sel ? 'folder-open' : 'folder') + '<span></span>';
+      n.querySelector('span').textContent = x.title;
+      n.onclick = () => { sel = x.id; tree.querySelectorAll('.node').forEach((y) => y.classList.remove('on')); n.classList.add('on'); };
+      tree.appendChild(n);
+    });
+    const on = tree.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+    t.focus(); t.select();
+    const save = async () => {
+      err.textContent = '';
+      const name = t.value.trim();
+      let url = null;
+      if (!folder) {
+        url = cleanUrl(u.value);
+        if (!url) { err.textContent = 'URL invalide : seules les adresses http://, https:// et rnav:// sont acceptées.'; u.focus(); return; }
+      }
+      if (folder && !name) { err.textContent = 'Le nom du dossier est obligatoire.'; t.focus(); return; }
+      const label = name || (url ? rn.host(url) : '');
+      if (node) {
+        const o = { id: node.id, title: label, url };
+        if (sel !== cur) o.parent = sel;
+        await rn.call('bookmark_update', o);
+      } else {
+        const id = await rn.call('bookmark_add', folder ? { parent: sel, title: label } : { parent: sel, title: label, url });
+        if (id && sel === (d.parent != null ? d.parent : 0) && d.index != null && d.index < childrenOf(sel).length) await rn.call('bookmark_move', { id, parent: sel, index: d.index });
+      }
+      close();
+    };
+    $id('ok').onclick = save;
+    $id('no').onclick = close;
+    root.querySelectorAll('input').forEach((x) => (x.onkeydown = (e) => { if (e.key === 'Enter') save(); }));
+    if (node) $id('rm').onclick = async () => { await rn.call('bookmark_remove', { id: node.id }); close(); };
+  },
+  savepw(d) {
+    root.innerHTML = '<div class="pad"><h3>' + ic('key', 18) + '<span>Enregistrer le mot de passe ?</span></h3><div class="muted" style="font-size:12px" id="o"></div><label>Nom d\'utilisateur</label><input id="u">' +
+      '<div class="row"><button class="btn" id="never">Jamais</button><button class="btn" id="no">Ignorer</button><button class="btn primary" id="ok">Enregistrer</button></div></div>';
+    $id('o').textContent = d.origin;
+    const u = $id('u'); u.value = d.username || '';
+    $id('ok').onclick = () => rn.post({ cmd: 'pw_save', username: u.value });
+    $id('never').onclick = () => rn.post({ cmd: 'pw_never' });
+    $id('no').onclick = () => rn.post({ cmd: 'pw_dismiss' });
+  },
+  async folder(d) {
+    await loadTree();
+    renderFolder(d.id || 0, d.ids || null, []);
+  },
+  /** Menu contextuel de la barre de favoris (favori, dossier ou zone vide). */
+  async bmmenu(d) {
+    const b = d.b;
+    await loadTree();
+    const parent = d.parent || 0;
+    const add = [
+      item('star', 'Ajouter un favori…', '', () => openEditor({ parent, index: d.index != null ? d.index + (b ? 1 : 0) : null, url: d.url && !isInternal(d.url) ? d.url : '', title: d.url && !isInternal(d.url) ? d.title : '' })),
+      item('folder-plus', 'Ajouter un dossier…', '', () => openEditor({ folder: true, parent, index: d.index != null ? d.index + (b ? 1 : 0) : null })),
+    ];
+    const tail = [
+      item('eye-off', 'Masquer la barre de favoris', '', async () => { await rn.call('set_settings', { settings: { show_bookmarks_bar: false } }); close(); }),
+      item('bookmark', 'Gestionnaire de favoris', '', P({ cmd: 'open_internal', page: 'bookmarks' })),
+    ];
+    if (!b) { root.appendChild(list(add.concat([sep()], tail))); return; }
+    if (b.url) {
+      root.appendChild(list([
+        item('external', 'Ouvrir', '', P({ cmd: 'open_url', url: b.url })),
+        item('plus', 'Ouvrir dans un nouvel onglet', '', P({ cmd: 'open_url', url: b.url, new_tab: true })),
+        sep(),
+        item('edit', 'Modifier…', '', () => openEditor({ id: b.id })),
+        item('copy', 'Copier le lien', '', async () => { await rn.copy(b.url); close(); }),
+        item('trash', 'Supprimer', '', async () => { await rn.call('bookmark_remove', { id: b.id }); close(); }),
+        sep(),
+      ].concat(add, [sep()], tail)));
+    } else {
+      const node = findNode(b.id) || b;
+      const urls = [];
+      const walk = (l) => l.forEach((x) => { if (x.url) urls.push(x.url); else walk(x.children || []); });
+      walk(node.children || []);
+      const all = item('tabs', 'Tout ouvrir (' + urls.length + ')', '', P({ cmd: 'open_urls', urls }));
+      if (!urls.length) all.classList.add('dis');
+      root.appendChild(list([
+        all,
+        item('edit', 'Renommer…', '', () => openEditor({ id: b.id })),
+        item('trash', 'Supprimer', '', async () => { await rn.call('bookmark_remove', { id: b.id }); close(); }),
+        sep(),
+      ].concat(add, [sep()], tail)));
+    }
+  },
+  tabmenu(d) {
+    const GCOL = { blue: '#3b82f6', red: '#ef4444', green: '#10b981', yellow: '#eab308', purple: '#a855f7', pink: '#ec4899', cyan: '#06b6d4', orange: '#f97316', grey: '#6b7280' };
+    const gs = d.groups || [];
+    const items = [
+      item('plus', 'Nouvel onglet à droite', '', P({ cmd: 'new_tab' })),
+      item('copy', 'Dupliquer', '', P({ cmd: 'duplicate_tab', id: d.id })),
+      item('undo', 'Rouvrir l\'onglet fermé', '', P({ cmd: 'reopen_closed' })),
+      item('snowflake', d.frozen ? 'Dégeler l\'onglet' : 'Geler l\'onglet (libérer la RAM)', '', P({ cmd: d.frozen ? 'tab_unfreeze' : 'tab_freeze', id: d.id })),
+      sep(),
+    ];
+    if (!d.private) {
+      items.push(item('layers', 'Nouveau groupe permanent…', '', () => {
+        const ww = d._ww || 1200;
+        reopen('groupedit', Math.max(8, (ww - 360) / 2), 84, 360, 270, { tab_id: d.id });
+      }));
+      gs.slice(0, 6).forEach((g) => {
+        if (g.id === d.group_id) return;
+        items.push(item('<span class="cdot" style="background:' + (GCOL[g.color] || GCOL.blue) + '"></span>', 'Ajouter à « ' + g.name + ' »', '', async () => {
+          await rn.call('group_assign', { tab_id: d.id, group_id: g.id });
+          close();
+        }));
+      });
+      if (d.group_id) {
+        items.push(item('x', 'Retirer du groupe', '', async () => {
+          await rn.call('group_assign', { tab_id: d.id, group_id: '' });
+          close();
+        }));
+      }
+      items.push(sep());
+    }
+    items.push(
+      item('x', 'Fermer', 'Ctrl+W', P({ cmd: 'close_tab', id: d.id })),
+      item('tab-x', 'Fermer les autres onglets', '', P({ cmd: 'close_others', id: d.id })),
+    );
+    root.appendChild(list(items));
+  },
+  groupmenu(d) {
+    const g = d.group || {};
+    root.appendChild(list([
+      item('edit', 'Renommer / couleur…', '', () => {
+        const ww = d._ww || 1200;
+        reopen('groupedit', Math.max(8, (ww - 360) / 2), 84, 360, 270, { group: g });
+      }),
+      item(g.collapsed ? 'chevron-right' : 'chevron-down', g.collapsed ? 'Déplier le groupe' : 'Réduire et geler les onglets', '', async () => {
+        await rn.call('group_update', { id: g.id, collapsed: !g.collapsed });
+        close();
+      }),
+      item('snowflake', 'Geler tout le groupe (RAM)', '', async () => { await rn.call('group_freeze_all', { id: g.id }); close(); }),
+      item('zap', 'Dégeler tout le groupe', '', async () => { await rn.call('group_unfreeze_all', { id: g.id }); close(); }),
+      sep(),
+      item('trash', 'Supprimer le groupe permanent', '', async () => { await rn.call('group_delete', { id: g.id, close_tabs: false }); close(); }),
+    ]));
+  },
+  groupedit(d) {
+    const GCOL = { blue: '#3b82f6', red: '#ef4444', green: '#10b981', yellow: '#eab308', purple: '#a855f7', pink: '#ec4899', cyan: '#06b6d4', orange: '#f97316', grey: '#6b7280' };
+    const g = d.group || null;
+    let color = (g && g.color) || 'blue';
+    root.innerHTML = '<div class="pad"><h3>' + ic('layers', 18) + '<span>' + (g ? 'Modifier le groupe permanent' : 'Nouveau groupe permanent') + '</span></h3>' +
+      '<div class="muted" style="font-size:11px;margin:-8px 0 10px">Les groupes permanents se gèlent pour économiser la RAM et restent enregistrés sur ce PC.</div>' +
+      '<label for="gn">Nom du groupe</label><input id="gn" maxlength="40" placeholder="Ex. Travail, Projets, Cours…">' +
+      '<label>Couleur</label><div class="cgrid" id="cg"></div>' +
+      '<div class="row"><button class="btn" id="no">Annuler</button><button class="btn primary" id="ok">Enregistrer</button></div></div>';
+    const gn = $id('gn');
+    gn.value = g ? g.name : '';
+    const cg = $id('cg');
+    const drawColors = () => {
+      cg.innerHTML = '';
+      Object.entries(GCOL).forEach(([k, hex]) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'cpick' + (k === color ? ' on' : '');
+        b.style.background = hex; b.title = k;
+        b.onclick = () => { color = k; drawColors(); };
+        cg.appendChild(b);
+      });
+    };
+    drawColors();
+    const save = async () => {
+      const name = gn.value.trim() || 'Groupe';
+      if (g) await rn.call('group_update', { id: g.id, name, color });
+      else await rn.call('group_create', { name, color, tab_id: d.tab_id || 0 });
+      close();
+    };
+    $id('ok').onclick = save;
+    $id('no').onclick = close;
+    gn.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+    setTimeout(() => { gn.focus(); gn.select(); }, 20);
+  },
+  async extmenu() {
+    root.innerHTML = '<div class="pad" style="padding-bottom:6px"><h3 style="margin:0">' + ic('puzzle', 18) + '<span>Extensions</span></h3></div><div id="l" class="list"></div>';
+    const l = $id('l');
+    const exts = (await rn.call('get', { what: 'extensions' })) || [];
+    const st = await rn.call('get', { what: 'settings' });
+    const pinned = (st && st.pinned_extensions) || [];
+    if (!exts.length) l.innerHTML = '<div class="pad muted">Aucune extension installée.<br>Ouvrez le Chrome Web Store puis « Ajouter à RustNav ».</div>';
+    exts.forEach((e) => {
+      const r = document.createElement('div');
+      r.className = 'ext';
+      r.innerHTML = (e.icon ? '<img>' : '<span class="muted" style="display:flex">' + ic('puzzle', 18) + '</span>') + '<span class="n"></span><button class="pin" title="Épingler">' + ic('pin', 16) + '</button>';
+      if (e.icon) r.querySelector('img').src = e.icon;
+      r.querySelector('.n').textContent = e.name + (e.enabled ? '' : ' (désactivée)');
+      const pin = r.querySelector('.pin');
+      pin.classList.toggle('on', pinned.includes(e.id));
+      pin.onclick = async () => { const on = !pin.classList.contains('on'); await rn.call('ext_pin', { id: e.id, pin: on }); pin.classList.toggle('on', on); };
+      r.querySelector('.n').onclick = () => {
+        // Désactivée : sa pop-up serait bloquée par WebView2 (ERR_BLOCKED_BY_CLIENT).
+        if (!e.enabled) rn.post({ cmd: 'open_internal', page: 'extensions' });
+        else if (e.popup) reopen('extpopup', 99999, 84, 380, 560, { id: e.id });
+        else if (e.options) rn.post({ cmd: 'ext_options', id: e.id, page: e.options });
+      };
+      l.appendChild(r);
+    });
+    l.appendChild(sep());
+    l.appendChild(item('store', 'Chrome Web Store', '', P({ cmd: 'open_url', url: 'https://chromewebstore.google.com/', new_tab: true })));
+    l.appendChild(item('settings', 'Gérer les extensions', '', P({ cmd: 'open_internal', page: 'extensions' })));
+  },
+  aimenu(d) {
+    const sub = d.model ? ((d.provider ? d.provider + ' · ' : '') + d.model) : 'Capture automatique de la page';
+    root.innerHTML =
+      '<div class="ai-hd"><div class="aic">' + ic('sparkle', 18) + '</div><div class="ait"><b>Assistant IA</b><small id="aisub"></small></div></div>' +
+      '<div class="ai-grid">' +
+        '<button type="button" class="ai-card" data-a="ask"><span class="ci">' + ic('chat', 16) + '</span><span>Poser une question</span></button>' +
+        '<button type="button" class="ai-card" data-a="summarize"><span class="ci">' + ic('text', 16) + '</span><span>Résumer la page</span></button>' +
+        '<button type="button" class="ai-card" data-a="explain"><span class="ci">' + ic('eye', 16) + '</span><span>Expliquer l\'écran</span></button>' +
+        '<button type="button" class="ai-card" data-a="translate"><span class="ci">' + ic('translate', 16) + '</span><span>Traduire en FR</span></button>' +
+        '<button type="button" class="ai-card wide" data-a="agent"><span class="ci">' + ic('bot', 18) + '</span><span>Contrôler le navigateur (Agent)<span class="sub">Observe l\'écran en direct, clique, tape et navigue</span></span></button>' +
+      '</div><div class="sep"></div><div class="ai-foot" id="aif"></div>';
+    $id('aisub').textContent = sub;
+    root.querySelectorAll('[data-a]').forEach((b) => (b.onclick = P({ cmd: 'ai_action', action: b.dataset.a })));
+    const f = $id('aif');
+    if (d.running) f.appendChild(item('stop', 'Arrêter l\'agent', '', P({ cmd: 'ai_stop' })));
+    f.appendChild(item('panel-right', d.open ? 'Fermer le panneau latéral' : 'Ouvrir le panneau latéral', 'Ctrl+Maj+A', P({ cmd: 'ai_toggle' })));
+    f.appendChild(item('settings', 'Paramètres de l\'IA', '', P({ cmd: 'open_internal', page: 'settings#ai' })));
+  },
+  siteinfo(d) {
+    root.innerHTML = '<div class="pad"><h3 id="h"></h3><div class="status" id="s"></div></div>';
+    $id('h').textContent = d.url ? rn.host(d.url) : 'Nouvel onglet';
+    const s = $id('s');
+    s.className = 'status ' + (d.secure ? 'ok' : 'bad');
+    s.innerHTML = ic(d.secure ? 'lock' : 'warning') + '<span class="muted"></span>';
+    s.querySelector('span').textContent = d.secure ? 'La connexion est sécurisée.' : 'La connexion à ce site n\'est pas sécurisée.';
+    root.appendChild(list([
+      item('key', 'Mots de passe enregistrés', '', P({ cmd: 'open_internal', page: 'passwords' })),
+      item('cookie', 'Effacer les données de navigation', '', P({ cmd: 'open_internal', page: 'settings#privacy' })),
+    ]));
+  },
+  cws(d) {
+    root.innerHTML = '<div class="pad"><h3>' + ic('puzzle', 18) + '<span>Ajouter cette extension ?</span></h3><div class="muted" style="font-size:12px">ID : <span id="i"></span><br>Elle sera téléchargée depuis le Chrome Web Store et installée dans RustNav.</div>' +
+      '<div class="row"><button class="btn" id="no">Annuler</button><button class="btn primary" id="ok">Ajouter l\'extension</button></div></div>';
+    $id('i').textContent = d.id;
+    $id('no').onclick = close;
+    $id('ok').onclick = () => rn.post({ cmd: 'ext_install_store', id: d.id });
+  },
+  suggest(d) {
+    root.innerHTML = '';
+    const l = list((d.items || []).map((s, i) => {
+      const el = document.createElement('div');
+      el.className = 'item' + (i === d.sel || (d.sel < 0 && i === 0) ? ' sel' : '');
+      if (s.kind === 'search') el.innerHTML = '<span class="ic">' + ic('search') + '</span><span class="t"></span><span class="k">Rechercher</span>';
+      else el.innerHTML = '<span class="ic">' + ic(s.kind === 'bookmark' ? 'star' : 'history') + '</span><span class="t"></span><span class="u"></span>';
+      el.querySelector('.t').textContent = s.kind === 'search' ? s.title : (s.title || s.url);
+      const u = el.querySelector('.u'); if (u) u.textContent = ' — ' + s.url;
+      el.onmousedown = (e) => { e.preventDefault(); rn.post({ cmd: 'navigate', text: s.kind === 'search' ? s.title : s.url }); };
+      return el;
+    }));
+    root.appendChild(l);
+  },
+};
+function zoomRow() {
+  const d = document.createElement('div');
+  d.className = 'zoom';
+  d.innerHTML = '<span class="ic" style="width:18px;display:flex;justify-content:center;color:var(--muted)">' + ic('zoom-in') + '</span><span style="flex:1;margin-left:6px">Zoom</span>' +
+    '<button id="zm" title="Zoom arrière">' + ic('minus', 14) + '</button><button id="zr" title="Réinitialiser">' + ic('reset', 14) + '</button><button id="zp" title="Zoom avant">' + ic('plus', 14) + '</button>';
+  d.querySelector('#zm').onclick = () => rn.post({ cmd: 'zoom', delta: -0.1 });
+  d.querySelector('#zp').onclick = () => rn.post({ cmd: 'zoom', delta: 0.1 });
+  d.querySelector('#zr').onclick = () => rn.post({ cmd: 'zoom', delta: 0 });
+  return d;
+}
+function fitHeight() {
+  requestAnimationFrame(() => {
+    const h = Math.ceil(root.scrollHeight) + 2;
+    if (h > 40) rn.post({ cmd: 'popup_resize', h });
+  });
+}
+rn.handlers.popup = (m) => {
+  if (m.theme) rn.theme(m.theme);
+  if (m.glass) rn.glass(m.glass);
+  KIND = m.kind; DATA = m.data || {};
+  root.innerHTML = '';
+  const r = (R[KIND] || (() => {}))(DATA);
+  if (r && typeof r.then === 'function') r.then(fitHeight);
+  else fitHeight();
+};
+rn.handlers.theme = (m) => { if (m.theme) rn.theme(m.theme); if (m.glass) rn.glass(m.glass); };
+rn.post({ cmd: 'ready' });
+</script>
+</body></html>

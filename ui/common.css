@@ -1,0 +1,135 @@
+:root{
+  --frame:#121419;--toolbar:#1b1e25;--tab-active:#2a2e39;--tab-hover:#1f222b;--omni:#111318;--omni-focus:#171a21;
+  --text:#eceef3;--muted:#99a1b0;--accent:#8fb4ff;--accent-text:#0d1730;--border:#3b414e;--hover:rgba(255,255,255,.07);
+  --card:#1b1e25;--card2:#252933;--danger:#f4928a;--ok:#7fd29a;--shadow:0 12px 32px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3);--input:#12141a;
+  --scroll:#4a5160;
+  --line:color-mix(in srgb,var(--text) 9%,transparent);--soft:color-mix(in srgb,var(--text) 6%,transparent);
+}
+/* ---- Thèmes (data-theme posé par rn.theme ; data-mode = light|dark) */
+:root[data-mode=light]{color-scheme:light}
+:root[data-mode=dark]{color-scheme:dark}
+:root[data-theme=light]{
+  --frame:#e9ebf0;--toolbar:#f9fafc;--tab-active:#ffffff;--tab-hover:#dfe2e9;--omni:#eceef3;--omni-focus:#ffffff;
+  --text:#1b1f27;--muted:#5d6472;--accent:#2563eb;--accent-text:#ffffff;--border:#d3d8e1;--hover:rgba(20,30,60,.06);
+  --card:#ffffff;--card2:#f2f4f8;--danger:#d93025;--ok:#188038;--shadow:0 12px 32px rgba(20,30,60,.14),0 2px 6px rgba(20,30,60,.08);--input:#f4f5f9;
+  --scroll:#bcc2ce;
+}
+:root[data-theme=emerald]{
+  --frame:#0a1c15;--toolbar:#12291f;--tab-active:#12291f;--tab-hover:#163327;--omni:#0a1c15;--omni-focus:#0e2219;
+  --text:#e3f4ea;--muted:#93b8a3;--accent:#34d399;--accent-text:#03251a;--border:#2c5240;--hover:rgba(110,231,183,.10);
+  --card:#13301f;--card2:#1a3a2c;--danger:#fca5a5;--ok:#6ee7b7;--shadow:0 4px 18px rgba(0,0,0,.55);--input:#0a1c15;
+  --scroll:#2f5a46;
+}
+:root[data-theme=ruby]{
+  --frame:#1f0a10;--toolbar:#2c1018;--tab-active:#2c1018;--tab-hover:#38141f;--omni:#1f0a10;--omni-focus:#260d14;
+  --text:#fbe7ea;--muted:#d1a2ab;--accent:#fb7185;--accent-text:#2a0710;--border:#5a2431;--hover:rgba(251,113,133,.10);
+  --card:#321219;--card2:#3e1720;--danger:#fda4af;--ok:#86efac;--shadow:0 4px 18px rgba(0,0,0,.55);--input:#1f0a10;
+  --scroll:#6a2c3a;
+}
+:root[data-theme=sapphire]{
+  --frame:#0a1530;--toolbar:#102044;--tab-active:#102044;--tab-hover:#142853;--omni:#0a1530;--omni-focus:#0d1b3c;
+  --text:#e6eeff;--muted:#a3b5dc;--accent:#60a5fa;--accent-text:#04122e;--border:#28407a;--hover:rgba(96,165,250,.12);
+  --card:#13254d;--card2:#192e5c;--danger:#fca5a5;--ok:#86efac;--shadow:0 4px 18px rgba(0,0,0,.55);--input:#0a1530;
+  --scroll:#2f4a88;
+}
+:root[data-theme=amethyst]{
+  --frame:#170c2a;--toolbar:#23143d;--tab-active:#23143d;--tab-hover:#2c1a4b;--omni:#170c2a;--omni-focus:#1d1034;
+  --text:#f1e9ff;--muted:#bba8dc;--accent:#c084fc;--accent-text:#1e0838;--border:#47307a;--hover:rgba(192,132,252,.12);
+  --card:#2a1848;--card2:#331e57;--danger:#fca5a5;--ok:#86efac;--shadow:0 4px 18px rgba(0,0,0,.55);--input:#170c2a;
+  --scroll:#553a8a;
+}
+:root[data-theme=gold]{
+  --frame:#0b0a07;--toolbar:#17150e;--tab-active:#17150e;--tab-hover:#201d13;--omni:#0b0a07;--omni-focus:#12100b;
+  --text:#f6ecd2;--muted:#bfae82;--accent:#e5b647;--accent-text:#1a1300;--border:#4a3f22;--hover:rgba(229,182,71,.12);
+  --card:#1b1810;--card2:#242013;--danger:#f4a39b;--ok:#a7d99a;--shadow:0 4px 18px rgba(0,0,0,.6);--input:#0b0a07;
+  --scroll:#5a4c26;
+}
+:root[data-theme=diamond]{
+  --frame:#dbe7f2;--toolbar:#f7fbff;--tab-active:#f7fbff;--tab-hover:#e8f1f9;--omni:#e9f1f8;--omni-focus:#ffffff;
+  --text:#0f2236;--muted:#4a6077;--accent:#1f6fae;--accent-text:#ffffff;--border:#c2d3e4;--hover:rgba(31,111,174,.08);
+  --card:#ffffff;--card2:#edf4fa;--danger:#c5221f;--ok:#137333;--shadow:0 4px 18px rgba(40,90,140,.18);--input:#eef4fa;
+  --scroll:#b2c5d8;
+}
+:root[data-theme=diamond] #tabstrip{background:linear-gradient(115deg,#d6e4f1 0%,#eef5fc 28%,#d3e2f0 46%,#f3f8fd 64%,#d9e6f2 82%,#e9f2fa 100%)}
+:root[data-theme=gold] #tabstrip{background:linear-gradient(180deg,#0b0a07 0%,#0b0a07 92%,rgba(229,182,71,.25) 100%)}
+i[data-icon]{display:inline-flex;align-items:center;justify-content:center;font-style:normal;line-height:0;vertical-align:middle;flex:none}
+.rn-ic{display:block;flex:none}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Ubuntu,sans-serif;font-size:13px;color:var(--text);background:var(--frame)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--text);background:var(--input);border:1px solid var(--border);border-radius:10px;padding:8px 12px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+input[type=range]:focus,input[type=color]:focus{box-shadow:none}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:10px;border:2px solid transparent;background-clip:content-box}
+.btn{padding:7px 16px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--text);font-weight:500;transition:background .15s,filter .15s,transform .05s}
+.btn:active{transform:scale(.98)}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:transparent;font-weight:600}
+.btn.primary:hover{background:var(--accent);filter:brightness(1.08)}
+.btn.danger{color:var(--danger)}
+.icon-btn{transition:background .12s;width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:var(--text);flex:none}
+.icon-btn:hover{background:var(--hover)}
+.icon-btn:disabled{opacity:.35;cursor:default;background:none}
+.icon-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.muted{color:var(--muted)}
+.switch{position:relative;width:36px;height:20px;flex:none;display:inline-block}
+.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;background:color-mix(in srgb,var(--text) 22%,transparent);border-radius:20px;transition:.18s;cursor:pointer}
+.switch span:before{content:"";position:absolute;width:16px;height:16px;left:2px;top:2px;background:#fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:.18s}
+.switch input:checked+span{background:var(--accent)}
+.switch input:checked+span:before{transform:translateX(16px)}
+
+/* ---- Liquid Glass (désactivé par défaut ; activé via data-glass="on") */
+:root{
+  --g-op:.72;--g-blur:22px;--g-sat:165%;--g-glow:.26;--g-tint-rgb:28,32,42;--g-edge:rgba(255,255,255,.26);
+  --g-surface:var(--card);--g-surface-strong:var(--toolbar);
+}
+:root[data-glass=on]{
+  --g-surface:rgba(var(--g-tint-rgb),var(--g-op));
+  --g-surface-strong:rgba(var(--g-tint-rgb),calc(min(.94,var(--g-op) + .12)));
+  --g-edge:rgba(255,255,255,var(--g-glow));
+  --g-spec:linear-gradient(135deg,rgba(255,255,255,calc(var(--g-glow) * .85)) 0%,rgba(255,255,255,0) 42%,rgba(255,255,255,calc(var(--g-glow) * .25)) 100%);
+  --g-shadow:0 10px 32px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,calc(var(--g-glow) * 1.15)),inset 0 -1px 0 rgba(255,255,255,calc(var(--g-glow) * .28));
+}
+:root[data-glass=on][data-mode=light]{
+  --g-shadow:0 10px 28px rgba(15,34,54,.14),inset 0 1px 0 rgba(255,255,255,.85),inset 0 -1px 0 rgba(15,34,54,.08);
+}
+:root[data-glass=on] .glass-bg,
+:root[data-glass=on] body.glass-page{
+  background:
+    radial-gradient(900px 600px at 12% 8%,color-mix(in srgb,var(--accent) 26%,transparent),transparent 62%),
+    radial-gradient(760px 540px at 88% 18%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 58%),
+    radial-gradient(840px 620px at 52% 96%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 62%),
+    var(--frame);
+  background-attachment:fixed;
+}
+:root[data-glass=on] .card,
+:root[data-glass=on] dialog{
+  background:var(--g-surface)!important;
+  background-image:var(--g-spec)!important;
+  backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));
+  -webkit-backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));
+  border:1px solid var(--g-edge)!important;
+  box-shadow:var(--g-shadow)!important;
+}
+:root[data-glass=on] .btn{
+  background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .55));
+  backdrop-filter:blur(calc(var(--g-blur) * .6)) saturate(var(--g-sat));
+  border-color:var(--g-edge);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--g-glow) * .7));
+}
+:root[data-glass=on] .btn.primary{
+  background:color-mix(in srgb,var(--accent) 88%,transparent);
+  box-shadow:0 4px 16px color-mix(in srgb,var(--accent) 32%,transparent),inset 0 1px 0 rgba(255,255,255,.45);
+}
+:root[data-glass=on] input:not([type=range]):not([type=checkbox]):not([type=color]),
+:root[data-glass=on] textarea,
+:root[data-glass=on] select{
+  background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .62));
+  border-color:var(--g-edge);
+  backdrop-filter:blur(calc(var(--g-blur) * .5));
+}
+
+/* Icônes de sites sombres (GitHub…) : halo clair pour rester visibles sur fond sombre. */
+:root[data-mode=dark] .bm img,:root[data-mode=dark] .tab img.fav{filter:drop-shadow(0 0 1px rgba(255,255,255,.75))}

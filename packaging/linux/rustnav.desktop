@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RustNav
+GenericName=Navigateur web
+GenericName[en]=Web Browser
+Comment=Navigateur web rapide et léger
+Comment[en]=Fast and lightweight web browser
+Exec=rustnav %U
+TryExec=rustnav
+Icon=rustnav
+Terminal=false
+StartupNotify=true
+StartupWMClass=rustnav
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Keywords=web;browser;internet;navigateur;

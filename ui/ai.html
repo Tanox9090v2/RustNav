@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html data-theme="dark"><head><meta charset="utf-8"><title>Assistant IA</title>
+<style>
+/*COMMON_CSS*/
+html,body{height:100%;overflow:hidden;background:var(--frame)}
+body{display:flex;flex-direction:column;border-left:1px solid var(--border);position:relative}
+:root[data-glass=on] body{
+  background:
+    radial-gradient(500px 360px at 15% 5%,color-mix(in srgb,var(--accent) 28%,transparent),transparent 65%),
+    radial-gradient(420px 360px at 90% 95%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 65%),
+    var(--frame);
+  border-left-color:var(--g-edge);
+}
+#grip{position:fixed;left:0;top:0;bottom:0;width:5px;cursor:ew-resize;z-index:20}
+/* ---- En-tête */
+header{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 14px;background:var(--toolbar);border-bottom:1px solid var(--border);flex:none}
+:root[data-glass=on] header{background:var(--g-surface);background-image:var(--g-spec);backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-bottom-color:var(--g-edge)}
+.title-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.title-row{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
+.title-row i{color:var(--accent)}
+/* ---- Sélecteur de modèle intégré */
+#mpick-wrap{position:relative;display:inline-flex;max-width:100%}
+#mpick-btn{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 8px;border-radius:10px;background:var(--card2);border:1px solid var(--border);font-size:11px;color:var(--muted);transition:border-color .15s,color .15s}
+#mpick-btn:hover{border-color:var(--accent);color:var(--text)}
+:root[data-glass=on] #mpick-btn{background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .6));border-color:var(--g-edge)}
+#mpick-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mpick-pop{position:fixed;left:14px;right:14px;top:58px;max-height:310px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);z-index:30;display:none;flex-direction:column;overflow:hidden}
+:root[data-glass=on] #mpick-pop{background:var(--g-surface-strong);background-image:var(--g-spec);backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-color:var(--g-edge);box-shadow:var(--g-shadow)}
+#mpick-pop.open{display:flex}
+.mp-top{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--border)}
+.mp-top input{flex:1;padding:6px 10px;font-size:12px;border-radius:8px}
+.mp-list{flex:1;overflow:auto;padding:4px}
+.mp-item{width:100%;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;font-size:12px;text-align:left;color:var(--text)}
+.mp-item:hover{background:var(--hover)}
+.mp-item.on{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);font-weight:600}
+.mp-item span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-empty{padding:16px;text-align:center;color:var(--muted);font-size:12px}
+/* ---- Flux direct */
+#live{position:relative;background:#000;border-bottom:1px solid var(--border);display:none;flex:none}
+#live img{width:100%;display:block;max-height:190px;object-fit:contain}
+#live .tag{position:absolute;left:8px;top:6px;background:rgba(217,48,37,.92);color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;letter-spacing:.8px;backdrop-filter:blur(6px)}
+#live .tag::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#fff;margin-right:5px;vertical-align:1px}
+/* ---- Sélecteur mode */
+#modes{display:flex;gap:6px;padding:8px 12px;background:var(--frame);flex:none}
+:root[data-glass=on] #modes{background:transparent}
+#modes button{flex:1;padding:7px 10px;border-radius:12px;border:1px solid var(--border);font-size:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);transition:all .15s}
+#modes button:hover{color:var(--text);background:var(--hover)}
+#modes button.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+:root[data-glass=on] #modes button:not(.on){background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .45));border-color:var(--g-edge);backdrop-filter:blur(calc(var(--g-blur) * .6))}
+/* ---- Fil de messages */
+#log{flex:1;overflow:auto;padding:8px 12px 14px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.msg{padding:10px 13px;border-radius:14px;line-height:1.55;word-wrap:break-word;user-select:text;max-width:100%;font-size:13px}
+.msg.user{background:var(--accent);color:var(--accent-text);align-self:flex-end;border-bottom-right-radius:4px;max-width:88%;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.msg.ai{background:var(--card);border:1px solid color-mix(in srgb,var(--border) 60%,transparent);border-bottom-left-radius:4px}
+:root[data-glass=on] .msg.ai{background:var(--g-surface);background-image:var(--g-spec);backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-color:var(--g-edge);box-shadow:var(--g-shadow)}
+.msg.err{background:color-mix(in srgb,var(--danger) 14%,var(--card));border:1px solid color-mix(in srgb,var(--danger) 45%,transparent);color:var(--danger)}
+.msg .mi{display:inline-flex;vertical-align:-3px;margin-right:6px}
+.msg img{max-width:100%;border-radius:8px;display:block;margin-top:6px}
+.msg a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.msg a:hover{border-bottom-color:var(--accent)}
+.msg.user a{color:inherit;border-bottom-color:currentColor}
+.msg .codewrap{position:relative;margin:8px 0}
+.msg pre{background:var(--frame);border:1px solid color-mix(in srgb,var(--border) 55%,transparent);padding:10px 12px;border-radius:8px;overflow:auto;font-size:12px;font-family:Consolas,"Cascadia Code",monospace;margin:0}
+.msg .cpbtn{position:absolute;top:6px;right:6px;padding:3px 7px;border-radius:6px;font-size:11px;background:var(--card2);color:var(--muted);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px}
+.msg .cpbtn:hover{color:var(--text);border-color:var(--accent)}
+.msg code{background:color-mix(in srgb,var(--frame) 85%,transparent);padding:1px 5px;border-radius:5px;font-size:12px;font-family:Consolas,"Cascadia Code",monospace}
+.msg p{margin:0 0 7px}.msg p:last-child{margin:0}
+.msg.streaming::after{content:"";display:inline-block;width:7px;height:14px;background:var(--accent);margin-left:4px;vertical-align:-2px;border-radius:2px;animation:blink .9s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.step{font-size:12px;border-left:3px solid var(--accent);padding:7px 11px;background:var(--card);border-radius:0 10px 10px 0}
+:root[data-glass=on] .step{background:var(--g-surface);backdrop-filter:blur(var(--g-blur))}
+.step b{color:var(--accent)}
+.step .a{color:var(--muted);font-family:Consolas,monospace;font-size:11px;margin-top:3px;word-break:break-all}
+.typing{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;padding:4px 6px}
+.typing .dots{display:inline-flex;gap:3px}
+.typing .dots i{width:5px;height:5px;border-radius:50%;background:var(--accent);animation:bounce 1.1s infinite ease-in-out}
+.typing .dots i:nth-child(2){animation-delay:.18s}
+.typing .dots i:nth-child(3){animation-delay:.36s}
+@keyframes bounce{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1.15)}}
+/* ---- État vide + actions rapides */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;margin:22px 6px 0;gap:12px}
+.empty .eic{width:46px;height:46px;border-radius:14px;background:color-mix(in srgb,var(--accent) 16%,var(--card));color:var(--accent);display:flex;align-items:center;justify-content:center;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+.empty h3{margin:0;font-size:15px;font-weight:600;color:var(--text)}
+.empty p{margin:0;font-size:12px;color:var(--muted);line-height:1.5;max-width:290px}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:7px;width:100%;margin-top:4px}
+.chip{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:11px;background:var(--card);border:1px solid var(--border);font-size:12px;color:var(--text);text-align:left;transition:border-color .15s,background .15s}
+.chip:hover{border-color:var(--accent);background:var(--hover)}
+.chip i{color:var(--accent)}
+:root[data-glass=on] .chip{background:var(--g-surface);background-image:var(--g-spec);backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-color:var(--g-edge)}
+/* ---- Zone de saisie */
+#input{border-top:1px solid var(--border);padding:10px 12px 12px;background:var(--toolbar);flex:none}
+:root[data-glass=on] #input{background:var(--g-surface);background-image:var(--g-spec);backdrop-filter:blur(var(--g-blur)) saturate(var(--g-sat));border-top-color:var(--g-edge)}
+.composer{background:var(--input);border:1px solid var(--border);border-radius:14px;padding:8px 10px 6px;transition:border-color .15s}
+.composer:focus-within{border-color:var(--accent)}
+:root[data-glass=on] .composer{background:rgba(var(--g-tint-rgb),calc(var(--g-op) * .6));border-color:var(--g-edge)}
+#input textarea{width:100%;resize:none;height:56px;border:0!important;background:none!important;backdrop-filter:none!important;padding:0;line-height:1.45;font-size:13px}
+#input .bar{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--muted)}
+#input .bar label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:3px 8px;border-radius:10px;user-select:none}
+#input .bar label:hover{background:var(--hover);color:var(--text)}
+#shot{width:30px;height:30px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+#send{margin-left:auto;padding:6px 14px;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+/* ---- Design */
+body{border-left-color:var(--line)}
+header{border-bottom-color:var(--line)}
+#mpick-btn{border-color:var(--line)}
+#modes button{border-color:var(--line);background:var(--soft)}
+#modes button.on{background:var(--accent)}
+.msg{border-radius:16px}
+.msg.ai{border-color:var(--line)}
+</style></head>
+<body>
+<div id="grip"></div>
+<header>
+  <div class="title-col">
+    <div class="title-row"><i data-icon="sparkle" data-size="16"></i><span>Assistant IA</span></div>
+    <div id="mpick-wrap">
+      <button type="button" id="mpick-btn" title="Changer de modèle IA"><span id="badge">Chargement…</span><i data-icon="chevron-down" data-size="12"></i></button>
+    </div>
+  </div>
+  <button class="icon-btn" id="livebtn" title="Flux en direct de l'écran"><i data-icon="live" data-size="17"></i></button>
+  <button class="icon-btn" id="clear" title="Nouvelle conversation"><i data-icon="trash" data-size="17"></i></button>
+  <button class="icon-btn" id="cfg" title="Paramètres de l'IA"><i data-icon="settings" data-size="17"></i></button>
+  <button class="icon-btn" id="close" title="Fermer"><i data-icon="x" data-size="17"></i></button>
+</header>
+
+<div id="mpick-pop">
+  <div class="mp-top">
+    <input type="text" id="mp-q" placeholder="Filtrer ou saisir un modèle…" autocomplete="off" spellcheck="false">
+    <button type="button" class="icon-btn" id="mp-ref" title="Actualiser la liste"><i data-icon="refresh" data-size="15"></i></button>
+  </div>
+  <div class="mp-list" id="mp-list"><div class="mp-empty">Cliquez sur actualiser pour charger les modèles.</div></div>
+</div>
+
+<div id="live"><span class="tag">EN DIRECT</span><img id="frame" alt=""></div>
+<div id="modes">
+  <button id="mchat" class="on"><i data-icon="chat" data-size="14"></i>Discussion</button>
+  <button id="magent"><i data-icon="bot" data-size="14"></i>Agent</button>
+</div>
+<div id="log"></div>
+<div id="input">
+  <div class="composer">
+    <textarea id="text" placeholder="Posez une question sur la page ou sur RustNav…"></textarea>
+    <div class="bar">
+      <label id="pagelbl" title="Envoyer la capture et le texte de la page active"><input type="checkbox" id="withpage" checked> Page</label>
+      <button class="icon-btn" id="shot" title="Capturer l'écran"><i data-icon="camera" data-size="16"></i></button>
+      <button class="btn primary" id="send"><i data-icon="send" data-size="13"></i>Envoyer</button>
+    </div>
+  </div>
+</div>
+<script>
+/*COMMON_JS*/
+const $ = (s) => document.querySelector(s);
+let mode = 'chat', running = false, live = true, busy = false, cfg = {};
+let streamEl = null, streamBuf = '', cachedModels = null;
+const log = $('#log');
+
+function md(s) {
+  let codeIdx = 0;
+  const blocks = [];
+  let h = String(s || '').replace(/```(\w*)\n?([\s\S]*?)```/g, (_, l, c) => {
+    const id = '@@CODE' + (codeIdx++) + '@@';
+    blocks.push('<div class="codewrap"><button type="button" class="cpbtn" data-cp="1">' + rn.icon('copy', 12) + 'Copier</button><pre>' + rn.esc(c.replace(/\n$/, '')) + '</pre></div>');
+    return id;
+  });
+  h = rn.esc(h);
+  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+  h = h.replace(/^#{1,6} (.*)$/gm, '<b>$1</b>');
+  h = h.replace(/^\s*[-*] (.*)$/gm, '• $1');
+  h = h.replace(/\[([^\]]+)\]\(((?:https?:|rnav:)[^)\s]+)\)/g, '<a href="#" data-u="$2">$1</a>');
+  h = h.split(/\n{2,}/).map((p) => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('');
+  blocks.forEach((b, i) => { h = h.replace('<p>@@CODE' + i + '@@</p>', b).replace('@@CODE' + i + '@@', b); });
+  return h;
+}
+function add(cls, html) {
+  const e = log.querySelector('.empty'); if (e) e.remove();
+  const d = document.createElement('div'); d.className = cls; d.innerHTML = html;
+  log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+}
+let typing = null;
+function setTyping(on, txt) {
+  if (typing) { typing.remove(); typing = null; }
+  if (on) typing = add('typing', '<span class="dots"><i></i><i></i><i></i></span><span>' + rn.esc(txt || 'Réponse en cours…') + '</span>');
+}
+
+log.addEventListener('click', async (e) => {
+  const cp = e.target.closest('.cpbtn');
+  if (cp) {
+    const pre = cp.parentElement.querySelector('pre');
+    if (pre) {
+      await rn.copy(pre.textContent);
+      cp.innerHTML = rn.icon('check', 12) + 'Copié';
+      setTimeout(() => { cp.innerHTML = rn.icon('copy', 12) + 'Copier'; }, 1400);
+    }
+    return;
+  }
+  const a = e.target.closest('a[data-u]');
+  if (a) {
+    e.preventDefault();
+    const u = a.dataset.u;
+    if (u.startsWith('rnav://')) rn.post({ cmd: 'open_internal', page: u.slice(7) });
+    else rn.post({ cmd: 'open_url', url: u, new_tab: true });
+  }
+});
+
+function empty() {
+  if (mode === 'chat') {
+    log.innerHTML = '<div class="empty"><div class="eic">' + rn.icon('sparkle', 24) + '</div><h3>Assistant RustNav</h3><p>Posez une question sur la page active, ou demandez de l\'aide sur n\'importe quelle fonction de RustNav.</p>' +
+      '<div class="chips">' +
+      '<button type="button" class="chip" data-act="Résume cette page de manière claire et structurée." data-p="1"><i data-icon="text" data-size="15"></i><span>Résumer la page</span></button>' +
+      '<button type="button" class="chip" data-act="Explique ce que montre cette page et ce que je peux y faire." data-p="1"><i data-icon="eye" data-size="15"></i><span>Expliquer l\'écran</span></button>' +
+      '<button type="button" class="chip" data-act="Traduis en français le contenu principal de cette page." data-p="1"><i data-icon="translate" data-size="15"></i><span>Traduire en FR</span></button>' +
+      '<button type="button" class="chip" data-act="Quelles sont les principales astuces et réglages de RustNav (Liquid Glass, raccourcis, synchro, bloqueur) ?" data-p="0"><i data-icon="info" data-size="15"></i><span>Guide RustNav</span></button>' +
+      '</div></div>';
+    log.querySelectorAll('.chip').forEach((c) => {
+      c.onclick = () => {
+        $('#withpage').checked = c.dataset.p === '1';
+        $('#text').value = c.dataset.act;
+        send();
+      };
+    });
+  } else {
+    log.innerHTML = '<div class="empty"><div class="eic">' + rn.icon('bot', 24) + '</div><h3>Mode Agent</h3><p>Décrivez une tâche : l\'IA observe l\'écran en direct, clique, saisit et navigue pour vous.</p>' +
+      '<p style="font-size:11px;opacity:.85">Ex. « Ouvre Wikipédia et cherche l\'histoire de Paris »</p></div>';
+  }
+}
+
+function setMode(m) {
+  mode = m;
+  $('#mchat').classList.toggle('on', m === 'chat');
+  $('#magent').classList.toggle('on', m === 'agent');
+  $('#pagelbl').style.display = m === 'chat' ? '' : 'none';
+  $('#text').placeholder = m === 'chat' ? 'Posez une question sur la page ou sur RustNav…' : 'Décrivez la tâche à accomplir…';
+  updateSend();
+  if (!log.children.length || log.querySelector('.empty')) empty();
+}
+function updateSend() {
+  const b = $('#send');
+  if ((mode === 'agent' && running) || (mode === 'chat' && busy)) {
+    b.innerHTML = rn.icon('stop', 13) + 'Arrêter';
+  } else if (mode === 'agent') {
+    b.innerHTML = rn.icon('play', 13) + 'Lancer';
+  } else {
+    b.innerHTML = rn.icon('send', 13) + 'Envoyer';
+  }
+}
+function send() {
+  const t = $('#text').value.trim();
+  if (mode === 'agent') {
+    if (running) { rn.post({ cmd: 'ai_stop' }); return; }
+    if (!t) return;
+    rn.post({ cmd: 'ai_agent', task: t });
+    $('#text').value = '';
+    return;
+  }
+  if (busy) { rn.post({ cmd: 'ai_chat_stop' }); return; }
+  if (!t) return;
+  add('msg user', rn.esc(t));
+  $('#text').value = '';
+  busy = true; streamEl = null; streamBuf = '';
+  updateSend();
+  setTyping(true, $('#withpage').checked ? 'Capture et réflexion…' : 'Réflexion…');
+  rn.post({ cmd: 'ai_chat', text: t, with_page: $('#withpage').checked });
+}
+
+// ---- Sélecteur rapide de modèle dans l'en-tête
+const mpPop = $('#mpick-pop'), mpQ = $('#mp-q'), mpList = $('#mp-list');
+function renderModelList(models, err) {
+  mpList.innerHTML = '';
+  const q = mpQ.value.trim().toLowerCase();
+  if (err) { mpList.innerHTML = '<div class="mp-empty" style="color:var(--danger)">' + rn.esc(err) + '</div>'; return; }
+  const filtered = (models || []).filter((m) => !q || m.toLowerCase().includes(q));
+  if (q && !filtered.some((m) => m.toLowerCase() === q)) {
+    const custom = document.createElement('button');
+    custom.type = 'button'; custom.className = 'mp-item';
+    custom.innerHTML = rn.icon('plus', 13) + '<span>Utiliser « ' + rn.esc(mpQ.value.trim()) + ' »</span>';
+    custom.onclick = () => selectModel(mpQ.value.trim());
+    mpList.appendChild(custom);
+  }
+  if (!filtered.length) {
+    if (!q) mpList.innerHTML = '<div class="mp-empty">Aucun modèle trouvé.</div>';
+    return;
+  }
+  filtered.slice(0, 120).forEach((m) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mp-item' + (m === cfg.model ? ' on' : '');
+    b.innerHTML = (m === cfg.model ? rn.icon('check', 13) : rn.icon('cpu', 13)) + '<span></span>';
+    b.querySelector('span').textContent = m;
+    b.onclick = () => selectModel(m);
+    mpList.appendChild(b);
+  });
+}
+async function selectModel(m) {
+  mpPop.classList.remove('open');
+  if (!m) return;
+  cfg.model = m;
+  $('#badge').textContent = (cfg.provider || 'ia') + ' · ' + m;
+  await rn.call('set_settings', { settings: { ai: { model: m } } });
+}
+async function loadModels(force) {
+  if (!force && cachedModels) { renderModelList(cachedModels); return; }
+  mpList.innerHTML = '<div class="mp-empty">Chargement des modèles…</div>';
+  const r = await rn.call('ai_models', {});
+  if (r && r.ok) { cachedModels = r.models || []; renderModelList(cachedModels); }
+  else renderModelList([], (r && r.error) || 'Impossible de lister les modèles.');
+}
+$('#mpick-btn').onclick = (e) => {
+  e.stopPropagation();
+  const open = mpPop.classList.toggle('open');
+  if (open) { mpQ.value = ''; mpQ.focus(); loadModels(false); }
+};
+$('#mp-ref').onclick = () => loadModels(true);
+mpQ.oninput = () => renderModelList(cachedModels || []);
+mpQ.onkeydown = (e) => { if (e.key === 'Enter' && mpQ.value.trim()) selectModel(mpQ.value.trim()); if (e.key === 'Escape') mpPop.classList.remove('open'); };
+document.addEventListener('mousedown', (e) => { if (mpPop.classList.contains('open') && !e.target.closest('#mpick-pop,#mpick-btn')) mpPop.classList.remove('open'); });
+
+$('#send').onclick = send;
+$('#text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+$('#mchat').onclick = () => setMode('chat');
+$('#magent').onclick = () => setMode('agent');
+$('#close').onclick = () => rn.post({ cmd: 'ai_toggle', open: false });
+$('#cfg').onclick = () => rn.post({ cmd: 'open_internal', page: 'settings#ai' });
+$('#clear').onclick = () => { rn.post({ cmd: 'ai_reset' }); streamEl = null; streamBuf = ''; empty(); };
+$('#shot').onclick = () => rn.post({ cmd: 'ai_shot' });
+$('#livebtn').onclick = () => { live = !live; rn.post({ cmd: 'ai_live', on: live }); applyLive(); };
+function applyLive() { $('#live').style.display = live && cfg.vision !== false ? 'block' : 'none'; $('#livebtn').style.color = live ? 'var(--accent)' : ''; }
+
+// Redimensionnement du panneau
+let drag = null;
+$('#grip').onmousedown = (e) => { drag = { x: e.screenX, w: innerWidth }; e.preventDefault(); };
+addEventListener('mousemove', (e) => { if (drag) rn.post({ cmd: 'ai_width', w: drag.w + (drag.x - e.screenX) }); });
+addEventListener('mouseup', () => { drag = null; });
+
+rn.handlers.config = (m) => {
+  const prevProv = cfg.provider;
+  cfg = m; live = m.live;
+  rn.theme(m.theme);
+  if (m.glass) rn.glass(m.glass);
+  if (prevProv && prevProv !== m.provider) cachedModels = null;
+  $('#badge').textContent = (m.provider || 'ia') + ' · ' + (m.model || 'aucun modèle');
+  applyLive();
+  if (!m.has_key && m.provider !== 'ollama' && m.provider !== 'custom' && !log.querySelector('.nokey')) {
+    const d = add('msg err nokey', '<span class="mi">' + rn.icon('key', 15) + '</span>Aucune clé API configurée. <a href="#" data-u="rnav://settings#ai">Configurer l\'IA</a> (ou choisissez Ollama en local).');
+    void d;
+  }
+};
+rn.handlers.theme = (m) => { if (m.theme) rn.theme(m.theme); if (m.glass) rn.glass(m.glass); };
+rn.frame = (src) => { $('#frame').src = src; };
+rn.handlers.shot = (m) => { if (mode === 'chat') { add('msg user', '<span class="mi">' + rn.icon('camera', 15) + '</span>Capture envoyée<img src="' + m.src + '">'); if (typing) log.appendChild(typing); } };
+rn.handlers.chat_delta = (m) => {
+  setTyping(false);
+  if (!streamEl) {
+    streamBuf = '';
+    streamEl = add('msg ai streaming', '');
+  }
+  streamBuf += m.delta || '';
+  streamEl.innerHTML = md(streamBuf);
+  log.scrollTop = log.scrollHeight;
+};
+rn.handlers.assistant = (m) => {
+  busy = false; setTyping(false); updateSend();
+  if (streamEl) {
+    streamEl.classList.remove('streaming');
+    streamEl.innerHTML = md(m.text || streamBuf);
+    streamEl = null; streamBuf = '';
+  } else if (m.text) {
+    add('msg ai', md(m.text));
+  }
+  log.scrollTop = log.scrollHeight;
+};
+rn.handlers.error = (m) => {
+  busy = false; setTyping(false); updateSend();
+  if (streamEl) { streamEl.classList.remove('streaming'); if (!streamBuf) streamEl.remove(); streamEl = null; streamBuf = ''; }
+  add('msg err', '<span class="mi">' + rn.icon('warning', 15) + '</span>' + rn.esc(m.text));
+};
+rn.handlers.user_msg = (m) => { setMode('chat'); add('msg user', rn.esc(m.text)); busy = true; streamEl = null; streamBuf = ''; updateSend(); setTyping(true); };
+rn.handlers.focus_chat = () => { setMode('chat'); $('#withpage').checked = true; $('#text').focus(); };
+rn.handlers.focus_agent = () => { setMode('agent'); $('#text').focus(); };
+rn.handlers.agent_start = (m) => { setMode('agent'); running = true; updateSend(); add('msg user', '<span class="mi">' + rn.icon('bot', 15) + '</span>' + rn.esc(m.task)); };
+rn.handlers.agent_step = (m) => {
+  if (m.status === 'thinking') { setTyping(true, 'Étape ' + m.step + ' — observation et réflexion…'); return; }
+  setTyping(false);
+  const a = typeof m.action === 'string' ? m.action : JSON.stringify(m.action);
+  add('step', '<b>Étape ' + m.step + '</b> ' + rn.esc(m.thought || '') + '<div class="a">' + rn.esc(a) + '</div>');
+};
+rn.handlers.agent_end = (m) => { running = false; updateSend(); setTyping(false); add(m.error ? 'msg err' : 'msg ai', md(m.text || 'Terminé.')); };
+setMode('chat');
+rn.post({ cmd: 'ready' });
+</script>
+</body></html>
