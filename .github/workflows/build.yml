@@ -47,7 +47,7 @@ jobs:
           Copy-Item LICENSE portable/LICENSE.txt
           Compress-Archive -Path portable/* -DestinationPath out/RustNav-$v-windows-${{ matrix.arch }}-portable.zip
       - uses: actions/upload-artifact@v4
-        with: { name: windows-${{ matrix.arch }}, path: out/* }
+        with: { name: 'windows-${{ matrix.arch }}', path: 'out/*' }
 
   windows-universal:
     needs: windows
@@ -71,7 +71,7 @@ jobs:
           mkdir out
           cp installer/target/i686-pc-windows-msvc/release/rustnav-setup.exe "out/RustNav-Setup-$v-windows-universal.exe"
       - uses: actions/upload-artifact@v4
-        with: { name: universal-windows, path: out/* }
+        with: { name: universal-windows, path: 'out/*' }
 
   linux:
     runs-on: ubuntu-latest
@@ -91,7 +91,7 @@ jobs:
             -e DEB=${{ matrix.deb }} -e TARGET=${{ matrix.target }} -e GNU=${{ matrix.gnu }} -e ARCH=${{ matrix.arch }} \
             rust:1-bookworm sh packaging/linux/cross.sh
       - uses: actions/upload-artifact@v4
-        with: { name: linux-${{ matrix.arch }}, path: dist/* }
+        with: { name: 'linux-${{ matrix.arch }}', path: 'dist/*' }
 
   macos:
     runs-on: macos-latest
@@ -116,7 +116,7 @@ jobs:
             ditto -c -k --keepParent "app-${pair%%:*}/RustNav.app" "out/RustNav-$v-macos-${pair%%:*}.zip"
           done
       - uses: actions/upload-artifact@v4
-        with: { name: macos, path: out/* }
+        with: { name: macos, path: 'out/*' }
 
   ios:
     runs-on: macos-latest
