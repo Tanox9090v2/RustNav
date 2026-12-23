@@ -11,11 +11,19 @@ pub fn now_ms() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Mode portable : un fichier `portable.txt` à côté de l'exécutable garde les données
+/// dans `RustNavData`, au même endroit (clé USB, dossier déplaçable).
+fn portable_dir() -> Option<PathBuf> {
+  let exe = std::env::current_exe().ok()?;
+  let dir = exe.parent()?;
+  dir.join("portable.txt").is_file().then(|| dir.join("RustNavData"))
+}
+
 pub fn data_dir() -> PathBuf {
   // `RUSTNAV_DATA_DIR` : dossier de données alternatif (tests, profils portables).
   let d = match std::env::var_os("RUSTNAV_DATA_DIR").filter(|v| !v.is_empty()) {
     Some(p) => PathBuf::from(p),
-    None => dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("RustNav"),
+    None => portable_dir().unwrap_or_else(|| dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("RustNav")),
   };
   let _ = fs::create_dir_all(&d);
   d

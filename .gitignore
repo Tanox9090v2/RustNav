@@ -1,6 +1,7 @@
 /target
 /installer/target
 /dist
+__pycache__/
 *.env
 *.key
 *.pfx

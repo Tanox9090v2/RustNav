@@ -1,0 +1,26 @@
+<resources>
+  <string name="hint">Search or enter address</string>
+  <string name="tabs">Tabs</string>
+  <string name="newtab">New tab</string>
+  <string name="reload">Reload</string>
+  <string name="forward">Forward</string>
+  <string name="addbm">Add bookmark</string>
+  <string name="bookmarks">Bookmarks</string>
+  <string name="history">History</string>
+  <string name="share">Share</string>
+  <string name="desktop">Desktop site</string>
+  <string name="engine">Search engine</string>
+  <string name="clear">Clear browsing data</string>
+  <string name="updates">Check for updates</string>
+  <string name="about">About</string>
+  <string name="empty">Nothing here yet</string>
+  <string name="cleared">Data cleared</string>
+  <string name="added">Bookmark added</string>
+  <string name="close">Close</string>
+  <string name="remove">Remove</string>
+  <string name="cancel">Cancel</string>
+  <string name="download">Download started</string>
+  <string name="local">Local browser: no account, no cloud.</string>
+  <string name="menu">Menu</string>
+  <string name="back">Back</string>
+</resources>

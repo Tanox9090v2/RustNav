@@ -25,8 +25,18 @@ const FIRST_DELAY: Duration = Duration::from_secs(10);
 
 pub const PLATFORM: &str = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
   "windows-x64"
+} else if cfg!(all(target_os = "windows", target_arch = "x86")) {
+  "windows-x86"
+} else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+  "windows-arm64"
 } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
   "linux-x64"
+} else if cfg!(all(target_os = "linux", target_arch = "x86")) {
+  "linux-x86"
+} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+  "linux-arm64"
+} else if cfg!(all(target_os = "linux", target_arch = "arm")) {
+  "linux-armv7"
 } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
   "macos-arm64"
 } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {

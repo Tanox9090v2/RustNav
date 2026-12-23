@@ -1,0 +1,26 @@
+<resources>
+  <string name="hint">Suchen oder Adresse eingeben</string>
+  <string name="tabs">Tabs</string>
+  <string name="newtab">Neuer Tab</string>
+  <string name="reload">Neu laden</string>
+  <string name="forward">Vorwärts</string>
+  <string name="addbm">Lesezeichen hinzufügen</string>
+  <string name="bookmarks">Lesezeichen</string>
+  <string name="history">Verlauf</string>
+  <string name="share">Teilen</string>
+  <string name="desktop">Desktop-Website</string>
+  <string name="engine">Suchmaschine</string>
+  <string name="clear">Browserdaten löschen</string>
+  <string name="updates">Nach Updates suchen</string>
+  <string name="about">Über</string>
+  <string name="empty">Noch nichts vorhanden</string>
+  <string name="cleared">Daten gelöscht</string>
+  <string name="added">Lesezeichen hinzugefügt</string>
+  <string name="close">Schließen</string>
+  <string name="remove">Entfernen</string>
+  <string name="cancel">Abbrechen</string>
+  <string name="download">Download gestartet</string>
+  <string name="local">Lokaler Browser: kein Konto, keine Cloud.</string>
+  <string name="menu">Menü</string>
+  <string name="back">Zurück</string>
+</resources>

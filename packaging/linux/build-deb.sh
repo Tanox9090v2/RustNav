@@ -8,6 +8,7 @@ set -eu
 BIN="$1"
 VERSION="$2"
 OUT="${3:-dist}"
+ARCH="${4:-amd64}"  # amd64, i386, arm64 ou armhf
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG_ROOT="$(cd "$HERE/.." && pwd)"
 
@@ -17,7 +18,7 @@ case "$VERSION" in [0-9]*) ;; *) echo "✕ version invalide : $VERSION" >&2; exi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT INT TERM
-R="$STAGE/rustnav_${VERSION}_amd64"
+R="$STAGE/rustnav_${VERSION}_${ARCH}"
 
 install -d -m 755 "$R/DEBIAN" "$R/usr/bin" "$R/usr/share/applications" \
   "$R/usr/share/icons/hicolor/256x256/apps" "$R/usr/share/doc/rustnav"
@@ -42,7 +43,7 @@ Package: rustnav
 Version: $VERSION
 Section: web
 Priority: optional
-Architecture: amd64
+Architecture: $ARCH
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libsoup-3.0-0
 Installed-Size: $SIZE_KB
 Maintainer: Tanox9090 <https://github.com/Tanox9090v2/RustNav>
@@ -71,6 +72,6 @@ C
 chmod 755 "$R/DEBIAN/postinst" "$R/DEBIAN/postrm"
 
 mkdir -p "$OUT"
-DEB="$OUT/rustnav_${VERSION}_amd64.deb"
+DEB="$OUT/rustnav_${VERSION}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build -Zxz "$R" "$DEB" >/dev/null
 echo "✓ $DEB"

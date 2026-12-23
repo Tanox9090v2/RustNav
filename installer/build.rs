@@ -58,6 +58,23 @@ fn main() {
     // canonicalize() renvoie un chemin \\?\ : accepte par include_bytes!.
     println!("cargo:rustc-env=RUSTNAV_PAYLOAD_PATH={}", payload.display());
 
+    // Installateur universel : deux charges utiles en plus (ARM64 et x86), la principale est x64.
+    println!("cargo:rustc-check-cfg=cfg(universal)");
+    println!("cargo:rerun-if-env-changed=RUSTNAV_PAYLOAD_ARM64");
+    println!("cargo:rerun-if-env-changed=RUSTNAV_PAYLOAD_X86");
+    let extra = |name: &str| {
+        env::var(name).ok().filter(|p| !p.trim().is_empty()).map(|p| {
+            let p = PathBuf::from(p.trim()).canonicalize().unwrap_or_else(|_| panic!("{name} introuvable : {p}"));
+            println!("cargo:rerun-if-changed={}", p.display());
+            p
+        })
+    };
+    if let (Some(arm), Some(x86)) = (extra("RUSTNAV_PAYLOAD_ARM64"), extra("RUSTNAV_PAYLOAD_X86")) {
+        println!("cargo:rustc-cfg=universal");
+        println!("cargo:rustc-env=RUSTNAV_ARM64_PATH={}", arm.display());
+        println!("cargo:rustc-env=RUSTNAV_X86_PATH={}", x86.display());
+    }
+
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut parts: Vec<u64> = version
             .split(|c: char| c == '.' || c == '-' || c == '+')

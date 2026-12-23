@@ -34,6 +34,28 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const VERSION: &str = env!("RUSTNAV_VERSION");
 static PAYLOAD: &[u8] = include_bytes!(env!("RUSTNAV_PAYLOAD_PATH"));
+#[cfg(universal)]
+static PAYLOAD_ARM64: &[u8] = include_bytes!(env!("RUSTNAV_ARM64_PATH"));
+#[cfg(universal)]
+static PAYLOAD_X86: &[u8] = include_bytes!(env!("RUSTNAV_X86_PATH"));
+
+/// Binaire à installer : celui de l'architecture réelle de la machine.
+#[cfg(universal)]
+fn payload() -> &'static [u8] {
+    use windows::Win32::System::SystemInformation::{IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64};
+    let (mut process, mut native) = (IMAGE_FILE_MACHINE(0), IMAGE_FILE_MACHINE(0));
+    let _ = unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, Some(&mut native)) };
+    match native {
+        IMAGE_FILE_MACHINE_ARM64 => PAYLOAD_ARM64,
+        IMAGE_FILE_MACHINE_AMD64 => PAYLOAD,
+        _ => PAYLOAD_X86,
+    }
+}
+
+#[cfg(not(universal))]
+fn payload() -> &'static [u8] {
+    PAYLOAD
+}
 
 const APP: &str = "RustNav";
 const EXE: &str = "rustnav.exe";
@@ -294,8 +316,9 @@ fn do_install(desktop: bool, progress: &dyn Fn(u32, usize)) -> Result<PathBuf, S
     {
         let mut f = fs::File::create(&tmp).map_err(|e| format!("écriture de {} : {e}", tmp.display()))?;
         let chunk = 256 * 1024;
-        let total = PAYLOAD.len().max(1);
-        for (i, part) in PAYLOAD.chunks(chunk).enumerate() {
+        let payload = payload();
+        let total = payload.len().max(1);
+        for (i, part) in payload.chunks(chunk).enumerate() {
             f.write_all(part).map_err(|e| format!("écriture de {} : {e}", tmp.display()))?;
             let done = ((i + 1) * chunk).min(total);
             progress(5 + (done * 70 / total) as u32, 1);

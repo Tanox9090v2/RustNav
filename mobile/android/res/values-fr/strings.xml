@@ -1,0 +1,26 @@
+<resources>
+  <string name="hint">Rechercher ou saisir une adresse</string>
+  <string name="tabs">Onglets</string>
+  <string name="newtab">Nouvel onglet</string>
+  <string name="reload">Actualiser</string>
+  <string name="forward">Suivant</string>
+  <string name="addbm">Ajouter aux favoris</string>
+  <string name="bookmarks">Favoris</string>
+  <string name="history">Historique</string>
+  <string name="share">Partager</string>
+  <string name="desktop">Version ordinateur</string>
+  <string name="engine">Moteur de recherche</string>
+  <string name="clear">Effacer les données de navigation</string>
+  <string name="updates">Vérifier les mises à jour</string>
+  <string name="about">À propos</string>
+  <string name="empty">Rien pour le moment</string>
+  <string name="cleared">Données effacées</string>
+  <string name="added">Favori ajouté</string>
+  <string name="close">Fermer</string>
+  <string name="remove">Supprimer</string>
+  <string name="cancel">Annuler</string>
+  <string name="download">Téléchargement lancé</string>
+  <string name="local">Navigateur local : sans compte ni cloud.</string>
+  <string name="menu">Menu</string>
+  <string name="back">Retour</string>
+</resources>

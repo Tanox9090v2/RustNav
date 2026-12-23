@@ -1,0 +1,136 @@
+name: build
+
+# Lancement manuel ou par étiquette vX.Y.Z. Aucune clé de signature ici :
+# le manifeste de mise à jour est signé hors ligne (tools/release.py).
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc }
+          - { arch: x86, target: i686-pc-windows-msvc }
+          - { arch: arm64, target: aarch64-pc-windows-msvc }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - name: Compiler
+        shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          export PATH="$PATH:/c/Program Files/LLVM/bin"
+          cargo build --release --target ${{ matrix.target }}
+          export RUSTNAV_PAYLOAD="$(cygpath -m "$PWD/target/${{ matrix.target }}/release/rustnav.exe")"
+          cargo build --release --target ${{ matrix.target }} --manifest-path installer/Cargo.toml
+      - name: Tests
+        if: matrix.arch == 'x64'
+        run: cargo test --release --target ${{ matrix.target }}
+      - name: Assembler
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force out, portable | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/rustnav.exe out/RustNav-$v-windows-${{ matrix.arch }}.exe
+          Copy-Item installer/target/${{ matrix.target }}/release/rustnav-setup.exe out/RustNav-Setup-$v-windows-${{ matrix.arch }}.exe
+          Copy-Item target/${{ matrix.target }}/release/rustnav.exe portable/rustnav.exe
+          Set-Content portable/portable.txt "RustNav portable : les données sont gardées dans le dossier RustNavData, à côté de l'exécutable." -Encoding utf8
+          Copy-Item LICENSE portable/LICENSE.txt
+          Compress-Archive -Path portable/* -DestinationPath out/RustNav-$v-windows-${{ matrix.arch }}-portable.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-${{ matrix.arch }}, path: out/* }
+
+  windows-universal:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'windows-*', path: bin, merge-multiple: true }
+      - run: rustup target add i686-pc-windows-msvc
+      - name: Installateur universel (x64, x86, ARM64)
+        shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          B="$(cygpath -m "$PWD/bin")"
+          export RUSTNAV_PAYLOAD="$B/RustNav-$v-windows-x64.exe"
+          export RUSTNAV_PAYLOAD_ARM64="$B/RustNav-$v-windows-arm64.exe"
+          export RUSTNAV_PAYLOAD_X86="$B/RustNav-$v-windows-x86.exe"
+          cargo build --release --target i686-pc-windows-msvc --manifest-path installer/Cargo.toml
+          mkdir out
+          cp installer/target/i686-pc-windows-msvc/release/rustnav-setup.exe "out/RustNav-Setup-$v-windows-universal.exe"
+      - uses: actions/upload-artifact@v4
+        with: { name: universal-windows, path: out/* }
+
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, deb: amd64, target: x86_64-unknown-linux-gnu, gnu: x86_64-linux-gnu }
+          - { arch: x86, deb: i386, target: i686-unknown-linux-gnu, gnu: i686-linux-gnu }
+          - { arch: arm64, deb: arm64, target: aarch64-unknown-linux-gnu, gnu: aarch64-linux-gnu }
+          - { arch: armv7, deb: armhf, target: armv7-unknown-linux-gnueabihf, gnu: arm-linux-gnueabihf }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler (Debian bookworm, compatible Raspberry Pi OS)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e DEB=${{ matrix.deb }} -e TARGET=${{ matrix.target }} -e GNU=${{ matrix.gnu }} -e ARCH=${{ matrix.arch }} \
+            rust:1-bookworm sh packaging/linux/cross.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-${{ matrix.arch }}, path: dist/* }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Compiler
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - name: Applications .app (arm64, x64, universelle)
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          mkdir -p out uni
+          a=target/aarch64-apple-darwin/release/rustnav
+          x=target/x86_64-apple-darwin/release/rustnav
+          lipo -create "$a" "$x" -output uni/rustnav
+          cp "$a" "out/RustNav-$v-macos-arm64"
+          cp "$x" "out/RustNav-$v-macos-x64"
+          for pair in "arm64:$a" "x64:$x" "universal:uni/rustnav"; do
+            sh packaging/macos/make-app.sh "${pair#*:}" "$v" "app-${pair%%:*}"
+            ditto -c -k --keepParent "app-${pair%%:*}/RustNav.app" "out/RustNav-$v-macos-${pair%%:*}.zip"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: out/* }
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh mobile/ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: 'dist/*.ipa' }
+
+  android:
+    # Vérifie que l'application compile. L'APK publiée est signée hors ligne.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - run: sh mobile/android/build.sh
