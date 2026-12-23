@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — toutes les plateformes / all platforms
+
+- Windows x64, x86, ARM64 (installateurs, portables, installateur universel) / installers, portable builds, universal installer
+- macOS Apple Silicon, Intel, universel / universal
+- Linux x64, x86, ARM64, ARMv7 (Raspberry Pi)
+- Application Android et iOS (édition mobile simplifiée) / Android and iOS apps (simplified mobile edition)
+- Mode portable Windows / Windows portable mode
+
 ## 0.6.0 — première version publique / first public release
 
 - Édition locale : compte, synchronisation et cloud retirés / Local edition: account, sync and cloud removed

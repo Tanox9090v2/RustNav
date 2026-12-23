@@ -1,8 +1,8 @@
 """Publie une version sur les Releases GitHub.
 
-  python tools/release.py --version 0.6.0 --notes "..." \
-      --asset windows-x64=dist/rustnav.exe --asset linux-x64=dist/rustnav-0.6.0-linux-x64 \
-      --file dist/RustNav-Setup-0.6.0.exe --file dist/rustnav_0.6.0_amd64.deb
+  python tools/release.py --version 0.7.0 --notes "..." \
+      --asset windows-x64=dist/RustNav-0.7.0-windows-x64.exe --asset linux-arm64=dist/RustNav-0.7.0-linux-arm64 \
+      --file dist/RustNav-Setup-0.7.0-windows-universal.exe --file dist/RustNav-0.7.0-android.apk
 
 Chaque binaire est signé (Ed25519) et décrit dans latest.json, que RustNav lit pour se
 mettre à jour. Clé privée : variable RUSTNAV_SIGNING_KEY (chemin), jamais dans le dépôt.
@@ -12,7 +12,8 @@ import argparse, base64, datetime, hashlib, json, os, shutil, subprocess, sys, t
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 REPO = 'Tanox9090v2/RustNav'
-NAMES = {'windows-x64': 'RustNav-{v}-windows-x64.exe', 'linux-x64': 'RustNav-{v}-linux-x64'}
+PLATFORMS = ('windows-x64', 'windows-x86', 'windows-arm64', 'linux-x64', 'linux-x86', 'linux-arm64', 'linux-armv7',
+             'macos-arm64', 'macos-x64')
 
 
 def main():
@@ -30,16 +31,18 @@ def main():
     assets, files = {}, []
     for spec in a.asset:
         plat, _, src = spec.partition('=')
-        if plat not in NAMES or not os.path.isfile(src):
+        if plat not in PLATFORMS or not os.path.isfile(src):
             sys.exit(f'asset invalide : {spec}')
-        name = NAMES[plat].format(v=v)
+        name = f'RustNav-{v}-{plat}' + ('.exe' if plat.startswith('windows') else '')
         files.append(shutil.copyfile(src, os.path.join(stage, name)))
         with open(src, 'rb') as f:
             digest = hashlib.sha256(f.read()).hexdigest()
         sig = base64.b64encode(key.sign(f'rustnav|{plat}|{v}|{digest}'.encode())).decode()
         assets[plat] = {'url': f'https://github.com/{REPO}/releases/download/v{v}/{name}',
                         'sha256': digest, 'size': os.path.getsize(src), 'sig': sig}
-    files += [shutil.copyfile(src, os.path.join(stage, os.path.basename(src))) for src in a.file]
+    names = {os.path.basename(p) for p in files}
+    files += [shutil.copyfile(src, os.path.join(stage, os.path.basename(src))) for src in a.file
+              if os.path.basename(src) not in names]
     manifest = os.path.join(stage, 'latest.json')
     with open(manifest, 'w', encoding='utf-8') as f:
         json.dump({'version': v, 'date': datetime.date.today().isoformat(), 'notes': a.notes, 'assets': assets}, f, ensure_ascii=False, indent=1)

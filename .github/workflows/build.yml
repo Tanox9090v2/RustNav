@@ -74,22 +74,25 @@ jobs:
         with: { name: universal-windows, path: 'out/*' }
 
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, deb: amd64, target: x86_64-unknown-linux-gnu, gnu: x86_64-linux-gnu }
-          - { arch: x86, deb: i386, target: i686-unknown-linux-gnu, gnu: i686-linux-gnu }
-          - { arch: arm64, deb: arm64, target: aarch64-unknown-linux-gnu, gnu: aarch64-linux-gnu }
-          - { arch: armv7, deb: armhf, target: armv7-unknown-linux-gnueabihf, gnu: arm-linux-gnueabihf }
+          - { arch: x64, deb: amd64, platform: linux/amd64, runner: ubuntu-latest }
+          - { arch: x86, deb: i386, platform: linux/386, runner: ubuntu-latest }
+          - { arch: arm64, deb: arm64, platform: linux/arm64, runner: ubuntu-24.04-arm }
+          - { arch: armv7, deb: armhf, platform: linux/arm/v7, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch == 'armv7'
+        with: { platforms: arm }
       - name: Compiler (Debian bookworm, compatible Raspberry Pi OS)
         run: |
-          docker run --rm -v "$PWD:/src" -w /src \
-            -e DEB=${{ matrix.deb }} -e TARGET=${{ matrix.target }} -e GNU=${{ matrix.gnu }} -e ARCH=${{ matrix.arch }} \
-            rust:1-bookworm sh packaging/linux/cross.sh
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src \
+            -e DEB=${{ matrix.deb }} -e ARCH=${{ matrix.arch }} \
+            rust:1-bookworm sh packaging/linux/ci-build.sh
       - uses: actions/upload-artifact@v4
         with: { name: 'linux-${{ matrix.arch }}', path: 'dist/*' }
 

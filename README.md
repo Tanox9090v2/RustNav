@@ -9,11 +9,32 @@ RustNav fonctionne **en local** : pas de compte, pas de synchronisation, pas de 
 ![Nouvel onglet](docs/newtab-fr.png)
 ![Paramètres](docs/settings-fr.png)
 
-## Télécharger
+## Télécharger — version 0.7.0
 
-[Dernière version](https://github.com/Tanox9090v2/RustNav/releases/latest) — Windows (installateur ou exécutable seul) et Linux x86_64 (`.deb` ou binaire).
+| Système | Fichiers |
+|---|---|
+| Windows — toutes architectures | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.0-windows-universal.exe) |
+| Windows x64 | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.0-windows-x64.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-windows-x64-portable.zip) |
+| Windows x86 (32 bits) | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.0-windows-x86.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-windows-x86-portable.zip) |
+| Windows ARM64 | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.0-windows-arm64.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-windows-arm64-portable.zip) |
+| macOS Apple Silicon + Intel | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-macos-universal.zip) |
+| macOS Apple Silicon | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-macos-arm64.zip) |
+| macOS Intel | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-macos-x64.zip) |
+| Linux x64 | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.0_amd64.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-linux-x64) |
+| Linux x86 (32 bits) | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.0_i386.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-linux-x86) |
+| Linux ARM64, Raspberry Pi OS 64-bit | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.0_arm64.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-linux-arm64) |
+| Linux ARMv7, Raspberry Pi OS 32-bit | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.0_armhf.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-linux-armv7) |
+| Android 7+ | [.apk](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-android.apk) |
+| iPhone / iPad (iOS 15+) | [.ipa](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.0-ios-unsigned.ipa) |
 
-L'installateur Windows est signé avec un certificat auto-signé : SmartScreen peut afficher un avertissement au premier lancement (« Informations complémentaires » › « Exécuter quand même »).
+Toutes les versions : [Releases](https://github.com/Tanox9090v2/RustNav/releases).
+
+- **Windows** : l'installateur est signé avec un certificat auto-signé, SmartScreen peut avertir (« Informations complémentaires » › « Exécuter quand même »).
+- **Portable** : décompressez et lancez `rustnav.exe` ; les données restent dans `RustNavData`, à côté. Les mots de passe et l'historique chiffrés sont liés au compte Windows : ils ne s'ouvrent pas sur un autre PC.
+- **macOS** : application non notariée, clic droit › Ouvrir au premier lancement.
+- **iPhone / iPad** : l'IPA n'est pas signée ; installez-la avec [AltStore](https://altstore.io) ou Sideloadly.
+- **Android et iOS** sont une édition mobile simplifiée (onglets, favoris, historique, moteurs de recherche) : pas d'extensions, d'assistant IA ni de gestionnaire de mots de passe.
+- Les versions macOS, iOS, ARM et 32 bits sont compilées automatiquement et n'ont pas été testées sur de vrais appareils.
 
 ## Fonctionnalités
 
@@ -39,7 +60,9 @@ cargo build --release
 
 - Windows : WebView2 Runtime (présent sur Windows 10/11 à jour).
 - Linux : `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`, ou `sh packaging/linux/build-in-docker.sh`.
-- macOS : scripts fournis dans `packaging/macos`, non testés.
+- macOS : `cargo build --release`, puis `sh packaging/macos/make-app.sh`.
+- Android : `sh mobile/android/build.sh` (JDK 17+ et SDK Android). iOS : `sh mobile/ios/build.sh` (macOS et Xcode).
+- Toutes les plateformes : workflow [`build.yml`](.github/workflows/build.yml).
 
 ## Licence
 
