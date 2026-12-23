@@ -5,7 +5,8 @@
 #     rust:1-bookworm sh packaging/linux/ci-build.sh
 set -eu
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
+# Le DNS des conteneurs échoue parfois : on réessaie.
+for i in 1 2 3 4 5; do apt-get update -qq -o APT::Update::Error-Mode=any && break; sleep 15; done
 apt-get install -y -qq --no-install-recommends build-essential pkg-config \
   libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev >/dev/null
 

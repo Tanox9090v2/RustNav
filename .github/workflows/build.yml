@@ -90,7 +90,7 @@ jobs:
         with: { platforms: arm }
       - name: Compiler (Debian bookworm, compatible Raspberry Pi OS)
         run: |
-          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src \
+          docker run --rm --network host --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src \
             -e DEB=${{ matrix.deb }} -e ARCH=${{ matrix.arch }} \
             rust:1-bookworm sh packaging/linux/ci-build.sh
       - uses: actions/upload-artifact@v4
