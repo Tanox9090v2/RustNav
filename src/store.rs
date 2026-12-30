@@ -795,9 +795,12 @@ impl Passwords {
   }
   /// Import CSV au format Chrome (name,url,username,password,note).
   pub fn import_csv(&mut self, csv: &str) -> usize {
-    let rows = parse_csv(csv);
+    let csv = csv.trim_start_matches('\u{feff}');
+    let first_line = csv.lines().next().unwrap_or("");
+    let delim = if !first_line.contains(',') && first_line.contains(';') { ';' } else { ',' };
+    let rows = parse_csv_delim(csv, delim);
     let Some(header) = rows.first() else { return 0 };
-    let col = |n: &str| header.iter().position(|h| h.trim().eq_ignore_ascii_case(n));
+    let col = |n: &str| header.iter().position(|h| h.trim().trim_start_matches('\u{feff}').eq_ignore_ascii_case(n));
     let (Some(u), Some(us), Some(p)) = (col("url"), col("username"), col("password")) else { return 0 };
     let mut n = 0;
     for r in rows.iter().skip(1) {
@@ -838,7 +841,12 @@ pub fn is_weak(p: &str) -> bool {
   n < 8 || (n < 12 && classes < 3) || classes < 2 || distinct < 5 || common.iter().any(|c| lower.contains(c))
 }
 
+#[cfg(test)]
 fn parse_csv(s: &str) -> Vec<Vec<String>> {
+  parse_csv_delim(s, ',')
+}
+
+fn parse_csv_delim(s: &str, delim: char) -> Vec<Vec<String>> {
   let mut rows = vec![];
   let mut row = vec![];
   let mut field = String::new();
@@ -856,10 +864,11 @@ fn parse_csv(s: &str) -> Vec<Vec<String>> {
       } else {
         field.push(c);
       }
+    } else if c == delim {
+      row.push(std::mem::take(&mut field));
     } else {
       match c {
         '"' => q = true,
-        ',' => row.push(std::mem::take(&mut field)),
         '\r' => {}
         '\n' => {
           row.push(std::mem::take(&mut field));
@@ -1147,6 +1156,28 @@ mod tests {
     assert_eq!(p.items[0].note, "ma note");
     assert_eq!(p.reveal(p.items[0].id).as_deref(), Some("S3cret!pass"));
     assert!(p.export_csv().contains("\"S3cret!pass\""));
+  }
+
+  #[test]
+  fn import_csv_utf8_bom() {
+    let mut p = Passwords::default();
+    let n = p.import_csv("\u{feff}url,username,password,note\nhttps://bom.example/login,alice,P@ssw0rd!99,ok\n");
+    assert_eq!(n, 1);
+    assert_eq!(p.items[0].origin, "https://bom.example");
+    assert_eq!(p.items[0].username, "alice");
+    assert_eq!(p.reveal(p.items[0].id).as_deref(), Some("P@ssw0rd!99"));
+    assert_eq!(p.items[0].note, "ok");
+  }
+
+  #[test]
+  fn import_csv_semicolon_excel() {
+    let mut p = Passwords::default();
+    let n = p.import_csv("\u{feff}name;url;username;password;note\r\n\"ex.fr\";\"https://ex.fr/auth\";\"jean\";\"mot;de\"\"passe\";\"export excel\"\r\n");
+    assert_eq!(n, 1);
+    assert_eq!(p.items[0].origin, "https://ex.fr");
+    assert_eq!(p.items[0].username, "jean");
+    assert_eq!(p.reveal(p.items[0].id).as_deref(), Some("mot;de\"passe"));
+    assert_eq!(p.items[0].note, "export excel");
   }
 
   #[test]

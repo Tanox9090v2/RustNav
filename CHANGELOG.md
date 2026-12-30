@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 — correctif sélecteur de fichiers & import CSV / file picker & CSV import fix
+
+- Sélecteur de fichiers natif (Explorateur Windows `IFileOpenDialog` avec repli `GetOpenFileNameW`, Linux `zenity`/`kdialog`, macOS `osascript`) pour l'import de mots de passe CSV, de favoris HTML et les fonds d'écran / Native file picker dialog (Windows `IFileOpenDialog` with `GetOpenFileNameW` fallback, Linux `zenity`/`kdialog`, macOS `osascript`) for CSV password import, HTML bookmark import and wallpapers
+- Import CSV des mots de passe : prise en charge du BOM UTF-8, des encodages UTF-16/Latin-1 et du séparateur `;` (exports Excel) / Password CSV import: added support for UTF-8 BOM, UTF-16/Latin-1 encodings and semicolon `;` separator (Excel exports)
+
 ## 0.7.0 — toutes les plateformes / all platforms
 
 - Windows x64, x86, ARM64 (installateurs, portables, installateur universel) / installers, portable builds, universal installer

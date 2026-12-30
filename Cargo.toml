@@ -1,6 +1,6 @@
 [package]
 name = "rustnav"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 license = "MIT"
 authors = ["Tanox9090"]
@@ -39,6 +39,9 @@ windows = { version = "0.62", features = [
   "Win32_System_WinRT",
   "Win32_Security_Credentials",
   "Security_Credentials_UI",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_Controls_Dialogs",
 ] }
 windows-core = "0.62"
 windows-future = "0.3"

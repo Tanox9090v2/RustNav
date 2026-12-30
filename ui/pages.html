@@ -210,7 +210,53 @@ function ask(title, fields, opts = {}) {
 }
 function confirmBox(title, text, ok = 'Confirmer') { return ask(title, [], { text, ok }).then((r) => !!r); }
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-function pickFile(accept, cb) { const i = el('<input type="file" accept="' + accept + '">'); i.onchange = () => { const f = i.files[0]; if (f) cb(f); }; i.click(); }
+async function pickFile(accept, cb) {
+  const isImg = /image/.test(accept || '');
+  const fallbackDom = () => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    if (accept) i.accept = accept;
+    i.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    const cleanup = () => { if (i.parentNode) i.remove(); };
+    i.addEventListener('change', () => {
+      const f = i.files && i.files[0];
+      cleanup();
+      if (f) cb(f);
+    });
+    i.addEventListener('cancel', cleanup);
+    document.body.appendChild(i);
+    i.click();
+  };
+  try {
+    const res = await rn.call('pick_file', {
+      accept: accept || '',
+      mode: isImg ? 'dataurl' : 'text',
+      max_bytes: isImg ? 12e6 : 20e6,
+    });
+    if (res && res.ok) {
+      let file;
+      if (isImg && typeof res.data === 'string') {
+        const comma = res.data.indexOf(',');
+        const b64 = comma >= 0 ? res.data.slice(comma + 1) : res.data;
+        const bin = atob(b64);
+        const u8 = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+        file = new File([u8], res.name || 'image', { type: res.mime || 'application/octet-stream' });
+      } else {
+        const mime = /\.csv/i.test(res.name || '') || /csv/.test(accept || '') ? 'text/csv' : (/html/.test(accept || '') ? 'text/html' : 'text/plain');
+        file = new File([res.text || ''], res.name || 'file', { type: mime });
+      }
+      cb(file);
+      return;
+    }
+    if (res && res.cancelled) return;
+    if (res && res.error === 'too_large') { toast('Fichier trop volumineux', false); return; }
+    if (res && res.error) { toast('Erreur : ' + res.error, false); return; }
+    if (!res || res.unsupported) fallbackDom();
+  } catch (e) {
+    fallbackDom();
+  }
+}
 async function saveSettings(patch, quiet) { const ok = await rn.call('set_settings', { settings: patch }); if (ok) { SET = await rn.call('get', { what: 'settings' }); if (!quiet) toast('Enregistré'); } else toast('Erreur', false); return ok; }
 function bindToggle(row, path, get) {
   const i = $('input', row); i.checked = !!get();

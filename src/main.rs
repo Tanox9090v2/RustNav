@@ -2644,6 +2644,48 @@ impl App {
         self.passwords.save();
         reply(self, json!(n));
       }
+      "pick_file" => {
+        let accept = m["accept"].as_str().unwrap_or("").to_string();
+        let mode = m["mode"].as_str().unwrap_or("text").to_string();
+        let max_bytes = m["max_bytes"].as_u64().unwrap_or(20_000_000).min(25_000_000);
+        #[cfg(windows)]
+        let parent_hwnd = {
+          use tao::platform::windows::WindowExtWindows;
+          self.window.hwnd() as isize
+        };
+        #[cfg(not(windows))]
+        let parent_hwnd: isize = 0;
+        let proxy = self.proxy.clone();
+        let req2 = req.clone();
+        std::thread::spawn(move || {
+          let data = match pick_file_native(parent_hwnd, &accept) {
+            PickOutcome::Cancelled => json!({"cancelled": true}),
+            PickOutcome::Unsupported => json!({"unsupported": true}),
+            PickOutcome::Error(e) => json!({"error": e}),
+            PickOutcome::Selected(path) => match std::fs::metadata(&path) {
+              Err(e) => json!({"error": e.to_string()}),
+              Ok(meta) if meta.len() > max_bytes => json!({"error": "too_large"}),
+              Ok(_) => match std::fs::read(&path) {
+                Err(e) => json!({"error": e.to_string()}),
+                Ok(bytes) if (bytes.len() as u64) > max_bytes => json!({"error": "too_large"}),
+                Ok(bytes) => {
+                  let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                  let len = bytes.len();
+                  if mode == "dataurl" {
+                    let mime = detect_image_mime(&bytes, &path);
+                    let b64 = B64.encode(&bytes);
+                    json!({"ok": true, "name": name, "size": len, "mime": mime, "data": format!("data:{mime};base64,{b64}")})
+                  } else {
+                    let text = decode_text_bytes(&bytes);
+                    json!({"ok": true, "name": name, "size": len, "text": text})
+                  }
+                }
+              },
+            },
+          };
+          let _ = proxy.send_event(UserEvent::Reply { src, req: req2, data });
+        });
+      }
       // -------- Téléchargements
       "dl_open" | "dl_folder" => {
         let id = m["id"].as_u64().unwrap_or(0);
@@ -2948,6 +2990,168 @@ impl App {
     self.passwords.save();
     self.downloads.save();
   }
+}
+
+enum PickOutcome {
+  Selected(PathBuf),
+  Cancelled,
+  #[cfg_attr(windows, allow(dead_code))]
+  Unsupported,
+  Error(String),
+}
+
+fn pick_file_native(parent_hwnd: isize, accept: &str) -> PickOutcome {
+  #[cfg(windows)]
+  {
+    match win::pick_file(parent_hwnd, accept) {
+      Ok(Some(p)) => PickOutcome::Selected(p),
+      Ok(None) => PickOutcome::Cancelled,
+      Err(e) => PickOutcome::Error(e),
+    }
+  }
+  #[cfg(target_os = "linux")]
+  {
+    let _ = parent_hwnd;
+    use std::process::Command;
+    let acc = accept.to_ascii_lowercase();
+    let mut z = Command::new("zenity");
+    z.arg("--file-selection");
+    if acc.contains("csv") {
+      z.args(["--title=Choisir un fichier CSV", "--file-filter=Fichiers CSV (*.csv) | *.csv *.CSV", "--file-filter=Tous les fichiers | *"]);
+      if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
+        z.arg(format!("--filename={}/", dl.display()));
+      }
+    } else if acc.contains("html") || acc.contains("htm") {
+      z.args(["--title=Choisir un fichier HTML", "--file-filter=Fichiers HTML (*.html *.htm) | *.html *.htm *.HTML *.HTM", "--file-filter=Tous les fichiers | *"]);
+      if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
+        z.arg(format!("--filename={}/", dl.display()));
+      }
+    } else if acc.contains("image") {
+      z.args(["--title=Choisir une image", "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.gif *.bmp *.svg", "--file-filter=Tous les fichiers | *"]);
+    } else {
+      z.arg("--title=Choisir un fichier");
+    }
+    match z.output() {
+      Ok(out) => {
+        if out.status.success() {
+          let s = String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string();
+          return if s.is_empty() { PickOutcome::Cancelled } else { PickOutcome::Selected(PathBuf::from(s)) };
+        }
+        return PickOutcome::Cancelled;
+      }
+      Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+      Err(e) => return PickOutcome::Error(e.to_string()),
+    }
+
+    let mut k = Command::new("kdialog");
+    k.arg("--getopenfilename");
+    let start_dir = if acc.contains("csv") || acc.contains("html") || acc.contains("htm") {
+      dirs::download_dir().unwrap_or_else(|| PathBuf::from("."))
+    } else {
+      dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+    };
+    k.arg(start_dir);
+    if acc.contains("csv") {
+      k.arg("*.csv|Fichiers CSV");
+    } else if acc.contains("html") || acc.contains("htm") {
+      k.arg("*.html *.htm|Fichiers HTML");
+    } else if acc.contains("image") {
+      k.arg("*.png *.jpg *.jpeg *.webp *.gif *.bmp *.svg|Images");
+    }
+    match k.output() {
+      Ok(out) => {
+        if out.status.success() {
+          let s = String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string();
+          if s.is_empty() { PickOutcome::Cancelled } else { PickOutcome::Selected(PathBuf::from(s)) }
+        } else {
+          PickOutcome::Cancelled
+        }
+      }
+      Err(e) if e.kind() == std::io::ErrorKind::NotFound => PickOutcome::Unsupported,
+      Err(e) => PickOutcome::Error(e.to_string()),
+    }
+  }
+  #[cfg(target_os = "macos")]
+  {
+    let _ = parent_hwnd;
+    use std::process::Command;
+    let acc = accept.to_ascii_lowercase();
+    let script = if acc.contains("csv") {
+      "POSIX path of (choose file with prompt \"Choisir un fichier CSV\" of type {\"csv\", \"public.comma-separated-values-text\"} default location (path to downloads folder))"
+    } else if acc.contains("html") || acc.contains("htm") {
+      "POSIX path of (choose file with prompt \"Choisir un fichier HTML\" of type {\"html\", \"htm\", \"public.html\"} default location (path to downloads folder))"
+    } else if acc.contains("image") {
+      "POSIX path of (choose file with prompt \"Choisir une image\" of type {\"public.image\"})"
+    } else {
+      "POSIX path of (choose file with prompt \"Choisir un fichier\")"
+    };
+    match Command::new("osascript").args(["-e", script]).output() {
+      Ok(out) if out.status.success() => {
+        let s = String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string();
+        if s.is_empty() { PickOutcome::Cancelled } else { PickOutcome::Selected(PathBuf::from(s)) }
+      }
+      Ok(out) => {
+        let err = String::from_utf8_lossy(&out.stderr);
+        if err.contains("-128") {
+          PickOutcome::Cancelled
+        } else {
+          PickOutcome::Error(err.trim().to_string())
+        }
+      }
+      Err(e) => PickOutcome::Error(e.to_string()),
+    }
+  }
+  #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+  {
+    let _ = (parent_hwnd, accept);
+    PickOutcome::Unsupported
+  }
+}
+
+fn detect_image_mime(bytes: &[u8], path: &std::path::Path) -> &'static str {
+  if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    return "image/png";
+  }
+  if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+    return "image/jpeg";
+  }
+  if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+    return "image/webp";
+  }
+  if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+    return "image/gif";
+  }
+  if bytes.starts_with(b"BM") {
+    return "image/bmp";
+  }
+  let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).trim_start().to_ascii_lowercase();
+  if head.starts_with("<svg") || (head.starts_with("<?xml") && head.contains("<svg")) {
+    return "image/svg+xml";
+  }
+  match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+    "png" => "image/png",
+    "jpg" | "jpeg" => "image/jpeg",
+    "webp" => "image/webp",
+    "gif" => "image/gif",
+    "bmp" => "image/bmp",
+    "svg" => "image/svg+xml",
+    _ => "application/octet-stream",
+  }
+}
+
+fn decode_text_bytes(bytes: &[u8]) -> String {
+  if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+    let u16s: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    return String::from_utf16_lossy(&u16s);
+  }
+  if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+    let u16s: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+    return String::from_utf16_lossy(&u16s);
+  }
+  if let Ok(s) = std::str::from_utf8(bytes) {
+    return s.trim_start_matches('\u{feff}').to_string();
+  }
+  bytes.iter().map(|&b| b as char).collect()
 }
 
 fn merge(a: &mut Value, b: &Value) {

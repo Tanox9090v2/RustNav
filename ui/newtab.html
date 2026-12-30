@@ -530,7 +530,34 @@ $('#bgurl').onchange = (e) => {
   if (u && !/^https?:\/\//i.test(u)) { $('#imgnote').textContent = 'Adresse http(s) requise.'; $('#imgnote').classList.add('err'); return; }
   set('bgImage', u);
 };
-$('#bgfile').onclick = () => $('#file').click();
+$('#bgfile').onclick = async () => {
+  try {
+    const res = await rn.call('pick_file', { accept: 'image/*', mode: 'dataurl', max_bytes: 4 * 1024 * 1024 });
+    if (res && res.ok) {
+      if (!/^image\//.test(res.mime || '')) {
+        $('#imgnote').textContent = 'Ce fichier n\'est pas une image.';
+        $('#imgnote').classList.add('err');
+        return;
+      }
+      set('bgImage', res.data);
+      return;
+    }
+    if (res && res.cancelled) return;
+    if (res && res.error === 'too_large') {
+      $('#imgnote').textContent = 'Image trop lourde (4 Mo maximum).';
+      $('#imgnote').classList.add('err');
+      return;
+    }
+    if (res && res.error) {
+      $('#imgnote').textContent = 'Erreur : ' + res.error;
+      $('#imgnote').classList.add('err');
+      return;
+    }
+    if (!res || res.unsupported) $('#file').click();
+  } catch (e) {
+    $('#file').click();
+  }
+};
 $('#file').onchange = (e) => {
   const f = e.target.files[0];
   e.target.value = '';

@@ -1,11 +1,25 @@
-//! Fonctions spécifiques Windows / WebView2 : capture d'écran et extensions Chrome.
+//! Fonctions spécifiques Windows / WebView2 : capture d'écran, extensions Chrome et sélecteur de fichiers natif.
 use webview2_com::{
   take_pwstr, BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
   CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::*,
   ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
 };
-use windows::core::{Interface, BOOL, HSTRING, PWSTR};
-use windows::Win32::System::Com::{IStream, StructuredStorage::CreateStreamOnHGlobal, STATSTG, STATFLAG_NONAME, STREAM_SEEK_SET};
+use windows::core::{Interface, BOOL, HRESULT, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+use windows::Win32::System::Com::{
+  CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IStream,
+  StructuredStorage::CreateStreamOnHGlobal, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+  COINIT_DISABLE_OLE1DDE, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
+};
+use windows::Win32::UI::Controls::Dialogs::{
+  CommDlgExtendedError, GetOpenFileNameW, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+  OFN_PATHMUSTEXIST,
+};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{
+  FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FILEMUSTEXIST,
+  FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, SIGDN_FILESYSPATH,
+};
 use wry::{WebView, WebViewExtWindows};
 
 fn read_stream(stream: &IStream) -> Vec<u8> {
@@ -209,5 +223,148 @@ pub fn lock_zoom_100(wv: &WebView) {
     }));
     let mut tok = 0i64;
     let _ = ctrl.add_ZoomFactorChanged(&handler, &mut tok);
+  }
+}
+
+struct ComGuard(bool);
+
+impl Drop for ComGuard {
+  fn drop(&mut self) {
+    if self.0 {
+      unsafe { CoUninitialize() };
+    }
+  }
+}
+
+unsafe fn pick_file_vista(
+  parent_hwnd: isize,
+  title: &str,
+  filters: &[(&str, &str)],
+  default_dir: Option<&std::path::Path>,
+) -> Result<Option<std::path::PathBuf>, String> {
+  let dlg: IFileOpenDialog =
+    CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+  let opts = dlg.GetOptions().unwrap_or_default();
+  let _ = dlg.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+  let h_title = HSTRING::from(title);
+  let _ = dlg.SetTitle(&h_title);
+
+  let owned_specs: Vec<(HSTRING, HSTRING)> =
+    filters.iter().map(|(n, s)| (HSTRING::from(*n), HSTRING::from(*s))).collect();
+  let specs: Vec<COMDLG_FILTERSPEC> = owned_specs
+    .iter()
+    .map(|(n, s)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) })
+    .collect();
+  if !specs.is_empty() {
+    let _ = dlg.SetFileTypes(&specs);
+    let _ = dlg.SetFileTypeIndex(1);
+  }
+
+  if let Some(dir) = default_dir.filter(|d| d.is_dir()) {
+    let h_dir = HSTRING::from(dir.as_os_str());
+    if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(&h_dir, None) {
+      let _ = dlg.SetDefaultFolder(&folder);
+    }
+  }
+
+  let owner = if parent_hwnd != 0 {
+    Some(HWND(parent_hwnd as *mut core::ffi::c_void))
+  } else {
+    None
+  };
+  match dlg.Show(owner) {
+    Ok(()) => {}
+    Err(e) if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => return Ok(None),
+    Err(e) => return Err(e.to_string()),
+  }
+
+  let item = dlg.GetResult().map_err(|e| e.to_string())?;
+  let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| e.to_string())?;
+  let path_res = pwstr.to_string().map_err(|e| e.to_string());
+  CoTaskMemFree(Some(pwstr.0 as *const core::ffi::c_void));
+  path_res.map(|p| Some(std::path::PathBuf::from(p)))
+}
+
+unsafe fn pick_file_legacy(
+  parent_hwnd: isize,
+  title: &str,
+  filters: &[(&str, &str)],
+  default_dir: Option<&std::path::Path>,
+) -> Result<Option<std::path::PathBuf>, String> {
+  let mut filter_buf: Vec<u16> = Vec::new();
+  for (name, spec) in filters {
+    filter_buf.extend(name.encode_utf16());
+    filter_buf.push(0);
+    filter_buf.extend(spec.encode_utf16());
+    filter_buf.push(0);
+  }
+  filter_buf.push(0);
+
+  let title_buf: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+  let dir_buf: Vec<u16> = default_dir
+    .filter(|d| d.is_dir())
+    .map(|d| d.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect())
+    .unwrap_or_default();
+  let mut file_buf: Vec<u16> = vec![0u16; 32768];
+
+  let mut ofn = OPENFILENAMEW::default();
+  ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+  ofn.hwndOwner = if parent_hwnd != 0 {
+    HWND(parent_hwnd as *mut core::ffi::c_void)
+  } else {
+    HWND::default()
+  };
+  if !filter_buf.is_empty() {
+    ofn.lpstrFilter = PCWSTR(filter_buf.as_ptr());
+    ofn.nFilterIndex = 1;
+  }
+  ofn.lpstrFile = PWSTR(file_buf.as_mut_ptr());
+  ofn.nMaxFile = file_buf.len() as u32;
+  if !dir_buf.is_empty() {
+    ofn.lpstrInitialDir = PCWSTR(dir_buf.as_ptr());
+  }
+  ofn.lpstrTitle = PCWSTR(title_buf.as_ptr());
+  ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+  if GetOpenFileNameW(&mut ofn).as_bool() {
+    let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    Ok(Some(std::path::PathBuf::from(String::from_utf16_lossy(&file_buf[..end]))))
+  } else {
+    let err = CommDlgExtendedError();
+    if err.0 == 0 {
+      Ok(None)
+    } else {
+      Err(format!("GetOpenFileNameW failed (0x{:x})", err.0))
+    }
+  }
+}
+
+/// Ouvre l'Explorateur de fichiers Windows natif (`IFileOpenDialog`, avec repli `GetOpenFileNameW`).
+pub fn pick_file(parent_hwnd: isize, accept: &str) -> Result<Option<std::path::PathBuf>, String> {
+  let acc = accept.to_ascii_lowercase();
+  let (title, filters, use_downloads): (&str, &[(&str, &str)], bool) = if acc.contains("csv") {
+    ("Choisir un fichier CSV", &[("Fichiers CSV (*.csv)", "*.csv"), ("Tous les fichiers (*.*)", "*.*")], true)
+  } else if acc.contains("html") || acc.contains("htm") {
+    ("Choisir un fichier HTML", &[("Fichiers HTML (*.html;*.htm)", "*.html;*.htm"), ("Tous les fichiers (*.*)", "*.*")], true)
+  } else if acc.contains("image") {
+    (
+      "Choisir une image",
+      &[
+        ("Images (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg)", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg"),
+        ("Tous les fichiers (*.*)", "*.*"),
+      ],
+      false,
+    )
+  } else {
+    ("Choisir un fichier", &[("Tous les fichiers (*.*)", "*.*")], false)
+  };
+  let default_dir = if use_downloads { dirs::download_dir() } else { None };
+  unsafe {
+    let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    let _guard = ComGuard(hr.is_ok());
+    match pick_file_vista(parent_hwnd, title, filters, default_dir.as_deref()) {
+      Ok(res) => Ok(res),
+      Err(_) => pick_file_legacy(parent_hwnd, title, filters, default_dir.as_deref()),
+    }
   }
 }
