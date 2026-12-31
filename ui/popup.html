@@ -73,14 +73,21 @@ input,select{width:100%}
 .status i{margin-top:1px}
 .status.ok i{color:var(--ok)}
 .status.bad i{color:var(--danger)}
+/* ---- Traduire / barre d'outils */
+.pad select{width:100%}
+.item .switch{margin-left:auto;pointer-events:none}
+.title{padding:12px 16px 4px;font-weight:600;font-size:14px}
+body{animation:pop .14s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(-4px)}}
 /* ---- Design : menus aérés (hauteurs inchangées) */
-body{border-color:var(--line);border-radius:12px}
+body{border-color:var(--line);border-radius:14px}
 .item{margin:0 6px;padding:0 10px;border-radius:8px}
 .ai-foot .item{padding:0 10px}
 .sep{background:var(--line)}
 .hdr{border-bottom-color:var(--line)}
 .tabs-sm{border-color:var(--line);background:var(--soft);padding:3px;gap:3px}
 .tabs-sm button{border-radius:7px}
+.ai-card{border-radius:14px}
 .ai-card{border-radius:12px;border-color:var(--line);background:var(--soft)}
 </style></head>
 <body>
@@ -247,7 +254,9 @@ const R = {
       item('bookmark', 'Favoris', 'Ctrl+Maj+O', P({ cmd: 'open_internal', page: 'bookmarks' })),
       item('key', 'Gestionnaire de mots de passe', '', P({ cmd: 'open_internal', page: 'passwords' })),
       item('puzzle', 'Extensions', '', P({ cmd: 'open_internal', page: 'extensions' })),
-      item('sparkle', 'Assistant IA', 'Ctrl+Maj+A', P({ cmd: 'ai_toggle' })),
+      d && d.ai_enabled ? item('sparkle', 'Assistant IA', 'Ctrl+Maj+A', P({ cmd: 'ai_toggle' })) : null,
+      item('translate', 'Traduire la page', '', () => { rn.post({ cmd: 'translate_page', lang: (d && d.translate_lang) || 'fr' }); close(); }),
+      item('sliders', 'Personnaliser la barre d\'outils', '', () => reopen('toolbar', Math.max(8, ((d && d._ww) || 1200) - 292), 84, 280, 300, { ai_enabled: d && d.ai_enabled })),
       sep(),
       zoomRow(),
       item('print', 'Imprimer…', 'Ctrl+P', P({ cmd: 'print' })),
@@ -259,6 +268,32 @@ const R = {
       item('info', 'À propos de RustNav', '', P({ cmd: 'open_internal', page: 'about' })),
       item('power', 'Quitter', '', P({ cmd: 'win_close' })),
     ]));
+  },
+  translate(d) {
+    const langs = ['fr', 'en', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'ru', 'uk', 'tr', 'ar', 'zh-CN', 'ja', 'ko'];
+    root.innerHTML = '<div class="pad"><h3>' + ic('translate', 18) + '<span>Traduire</span></h3><label for="tl">Traduire en</label><select id="tl" data-noi18n></select>' +
+      '<div class="row"><button class="btn primary btn-full" id="go">Traduire la page</button></div></div>';
+    const sel = $id('tl');
+    fillLangs(sel, langs, d.lang);
+    sel.onchange = () => rn.call('set_settings', { settings: { translate_lang: sel.value } });
+    $id('go').onclick = () => { rn.post({ cmd: 'translate_page', lang: sel.value }); close(); };
+  },
+  async toolbar(d) {
+    const st = (await rn.call('get', { what: 'settings' })) || {};
+    const hidden = new Set(st.toolbar_hidden || d.hidden || []);
+    root.innerHTML = '<div class="title">Barre d\'outils</div>';
+    const rows = [['star', 'star', 'Favori'], ['translate', 'translate', 'Traduire'], ['ai', 'sparkle', 'Assistant IA'], ['extensions', 'puzzle', 'Extensions'], ['downloads', 'download', 'Téléchargements']];
+    const ai = st.ai ? st.ai.enabled : d.ai_enabled;
+    root.appendChild(list(rows.filter((r) => r[0] !== 'ai' || ai).map(([id, icon, label]) => {
+      const el = item(icon, label, '', () => {
+        const box = el.querySelector('input');
+        box.checked = !box.checked;
+        if (box.checked) hidden.delete(id); else hidden.add(id);
+        rn.call('set_settings', { settings: { toolbar_hidden: [...hidden] } });
+      });
+      el.insertAdjacentHTML('beforeend', '<span class="switch"><input type="checkbox"' + (hidden.has(id) ? '' : ' checked') + '><span></span></span>');
+      return el;
+    })));
   },
   async bookmark(d) {
     root.innerHTML = '<div class="pad"><h3>' + ic('star-filled', 18) + '<span>Favori ajouté</span></h3><label>Nom</label><input id="t"><label>Dossier</label><select id="f"></select>' +
@@ -446,8 +481,7 @@ const R = {
     const g = d.group || null;
     let color = (g && g.color) || 'blue';
     root.innerHTML = '<div class="pad"><h3>' + ic('layers', 18) + '<span>' + (g ? 'Modifier le groupe permanent' : 'Nouveau groupe permanent') + '</span></h3>' +
-      '<div class="muted" style="font-size:11px;margin:-8px 0 10px">Les groupes permanents se gèlent pour économiser la RAM et restent enregistrés sur ce PC.</div>' +
-      '<label for="gn">Nom du groupe</label><input id="gn" maxlength="40" placeholder="Ex. Travail, Projets, Cours…">' +
+            '<label for="gn">Nom du groupe</label><input id="gn" maxlength="40" placeholder="Ex. Travail, Projets, Cours…">' +
       '<label>Couleur</label><div class="cgrid" id="cg"></div>' +
       '<div class="row"><button class="btn" id="no">Annuler</button><button class="btn primary" id="ok">Enregistrer</button></div></div>';
     const gn = $id('gn');
@@ -512,7 +546,7 @@ const R = {
         '<button type="button" class="ai-card" data-a="summarize"><span class="ci">' + ic('text', 16) + '</span><span>Résumer la page</span></button>' +
         '<button type="button" class="ai-card" data-a="explain"><span class="ci">' + ic('eye', 16) + '</span><span>Expliquer l\'écran</span></button>' +
         '<button type="button" class="ai-card" data-a="translate"><span class="ci">' + ic('translate', 16) + '</span><span>Traduire en FR</span></button>' +
-        '<button type="button" class="ai-card wide" data-a="agent"><span class="ci">' + ic('bot', 18) + '</span><span>Contrôler le navigateur (Agent)<span class="sub">Observe l\'écran en direct, clique, tape et navigue</span></span></button>' +
+        '<button type="button" class="ai-card wide" data-a="agent"><span class="ci">' + ic('bot', 18) + '</span><span>Contrôler le navigateur (Agent)</span></button>' +
       '</div><div class="sep"></div><div class="ai-foot" id="aif"></div>';
     $id('aisub').textContent = sub;
     root.querySelectorAll('[data-a]').forEach((b) => (b.onclick = P({ cmd: 'ai_action', action: b.dataset.a })));
@@ -534,7 +568,7 @@ const R = {
     ]));
   },
   cws(d) {
-    root.innerHTML = '<div class="pad"><h3>' + ic('puzzle', 18) + '<span>Ajouter cette extension ?</span></h3><div class="muted" style="font-size:12px">ID : <span id="i"></span><br>Elle sera téléchargée depuis le Chrome Web Store et installée dans RustNav.</div>' +
+    root.innerHTML = '<div class="pad"><h3>' + ic('puzzle', 18) + '<span>Ajouter cette extension ?</span></h3><div class="muted" style="font-size:12px">ID : <span id="i"></span></div>' +
       '<div class="row"><button class="btn" id="no">Annuler</button><button class="btn primary" id="ok">Ajouter l\'extension</button></div></div>';
     $id('i').textContent = d.id;
     $id('no').onclick = close;
@@ -555,6 +589,11 @@ const R = {
     root.appendChild(l);
   },
 };
+function fillLangs(sel, codes, cur) {
+  const ui = (window.rnLang && rnLang.get()) || 'auto';
+  const names = new Intl.DisplayNames([ui === 'auto' ? navigator.language : ui], { type: 'language' });
+  codes.forEach((c) => { const n = names.of(c); const o = new Option(n.charAt(0).toUpperCase() + n.slice(1), c); o.selected = c === cur; sel.appendChild(o); });
+}
 function zoomRow() {
   const d = document.createElement('div');
   d.className = 'zoom';

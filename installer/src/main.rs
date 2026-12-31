@@ -6,6 +6,8 @@
 //!   uninstall.exe --uninstall [/S] [--purge]          desinstallation
 #![windows_subsystem = "windows"]
 
+mod webview2;
+
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::fs;
@@ -228,12 +230,13 @@ fn msgbox(owner: Option<HWND>, text: &str, flags: MESSAGEBOX_STYLE) -> MESSAGEBO
 
 // ---------------------------------------------------------------- installation
 
-const STEPS: [&str; 5] = [
+const STEPS: [&str; 6] = [
     "Préparation…",
     "Copie de RustNav…",
     "Création des raccourcis…",
     "Inscription dans Windows…",
     "Terminé.",
+    "Installation du composant Microsoft WebView2 (téléchargement)…",
 ];
 
 fn create_shortcut(lnk: &Path, target: &Path, workdir: &Path) -> windows::core::Result<()> {
@@ -306,6 +309,11 @@ fn write_registry(dir: &Path, total_bytes: u64) -> Result<(), String> {
 /// Installation proprement dite (sans UI). `progress(pourcentage, etape)`.
 fn do_install(desktop: bool, progress: &dyn Fn(u32, usize)) -> Result<PathBuf, String> {
     progress(2, 0);
+    // RustNav ne démarre pas sans le runtime WebView2 : on l'installe s'il manque.
+    if !webview2::installed() {
+        progress(3, 5);
+        webview2::install()?;
+    }
     let dir = install_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("création de {} : {e}", dir.display()))?;
 

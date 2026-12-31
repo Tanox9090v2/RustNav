@@ -7,8 +7,10 @@ mod ai;
 mod crx;
 mod favicon;
 mod import;
+mod journal;
 mod secure;
 mod store;
+mod translate;
 mod unlock;
 mod update;
 #[cfg(windows)]
@@ -95,6 +97,9 @@ enum UserEvent {
   Reply { src: Src, req: Value, data: Value },
   HtmlFullscreen { tab: u32, on: bool },
   Toast(String),
+  /// Choix « Traduire… » du menu contextuel d'une page.
+  #[cfg_attr(not(windows), allow(dead_code))]
+  Translate { tab: u32, url: Option<String>, text: Option<String> },
   Update(update::Status),
   /// État de uBlock Origin Lite dans le profil WebView2 : (installée, activée).
   #[cfg_attr(not(windows), allow(dead_code))]
@@ -190,6 +195,10 @@ struct App {
   /// État réel des extensions dans le profil WebView2 (id -> activée), relu après chaque changement.
   /// None tant que la première lecture n'est pas arrivée.
   ext_state: Option<HashMap<String, bool>>,
+  /// Langue de traduction, lue par le menu contextuel des onglets.
+  translate_lang: Arc<Mutex<String>>,
+  /// Dernier état de mise à jour journalisé.
+  update_logged: &'static str,
 }
 
 /// uBlock Origin Lite (Chrome Web Store).
@@ -458,7 +467,9 @@ impl App {
       // Sans msSmartScreenProtection (désactivée par défaut par wry) : protection contre
       // le hameçonnage et les sites dangereux active, comme dans Chrome.
       #[allow(unused_mut)]
-      let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI");
+      // Fournir des arguments remplace ceux de wry, y compris celui de `with_autoplay` : on le remet
+      // (sinon le son d'un flux de cloud gaming peut rester bloqué jusqu'à un clic).
+      let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required");
       // Débogage à distance des builds de développement uniquement.
       #[cfg(debug_assertions)]
       if let Ok(port) = std::env::var("RUSTNAV_DEBUG_PORT") {
@@ -531,6 +542,10 @@ impl App {
   }
 
   fn on_update(&mut self, s: update::Status) {
+    if s.state != self.update_logged {
+      self.update_logged = s.state;
+      journal::log("mise à jour", format!("{} {} {}", s.state, s.version, s.error).trim_end());
+    }
     if matches!(s.state, "ready" | "available") && self.update_announced != s.version {
       self.update_announced = s.version.clone();
       let text = if s.state == "ready" {
@@ -626,6 +641,10 @@ impl App {
       win::on_fullscreen(&wv, move |on| {
         let _ = p.send_event(UserEvent::HtmlFullscreen { tab: id, on });
       });
+      let p = self.proxy.clone();
+      win::on_context_menu(&wv, self.translate_lang.clone(), move |url, text| {
+        let _ = p.send_event(UserEvent::Translate { tab: id, url, text });
+      });
     }
     Ok(wv)
   }
@@ -638,6 +657,7 @@ impl App {
     let wv = match self.build_tab_webview(id, &target, private, activate, &token) {
       Ok(w) => w,
       Err(e) => {
+        journal::log("erreur", &format!("création d'onglet : {}", e));
         self.toast(&format!("Impossible de créer l'onglet : {}", e));
         return self.active;
       }
@@ -736,7 +756,10 @@ impl App {
         }
         self.session_dirty = true;
       }
-      Err(e) => self.toast(&format!("Dégel impossible : {}", e)),
+      Err(e) => {
+        journal::log("erreur", &format!("dégel d'onglet : {}", e));
+        self.toast(&format!("Dégel impossible : {}", e));
+      }
     }
   }
 
@@ -999,6 +1022,9 @@ impl App {
         "show_bar": self.settings.show_bookmarks_bar,
         "show_home": self.settings.show_home_button,
         "ai_enabled": self.settings.ai.enabled,
+        "translate_lang": self.settings.translate_lang,
+        "toolbar_hidden": self.settings.toolbar_hidden,
+        "developer_mode": self.settings.developer_mode,
         "ai_open": self.ai_open,
         "ai_model": self.settings.ai.model,
         "ai_provider": self.settings.ai.provider,
@@ -1326,7 +1352,8 @@ impl App {
   }
 
   fn live_tick(&mut self) {
-    if !(self.ai_open && self.settings.ai.enabled && self.settings.ai.live_stream) || self.capture_busy {
+    // Plein écran d'une page : le panneau est masqué, inutile de capturer (coûteux en cloud gaming).
+    if !(self.ai_open && self.settings.ai.enabled && self.settings.ai.live_stream) || self.capture_busy || self.html_fullscreen {
       return;
     }
     #[cfg(windows)]
@@ -1405,6 +1432,7 @@ impl App {
           self.settings.pinned_extensions.push(id.clone());
           self.settings.save();
         }
+        journal::log("extension", &format!("installée : {} ({})", name, id));
         self.toast(&format!("Extension « {} » installée", name));
       }
       Err(e) => {
@@ -1414,12 +1442,11 @@ impl App {
         }
         self.settings.pinned_extensions.retain(|x| x != &id);
         self.settings.save();
+        journal::log("extension", &format!("refusée ({}) : {}", id, e));
         self.toast(&format!("Échec de l'installation : {}", e));
       }
     }
     self.ext_changed();
-    if crx::is_valid_id(&id) {
-    }
   }
 
   /// Après un changement d'extensions : relit l'état, met à jour la barre d'outils,
@@ -1526,6 +1553,7 @@ impl App {
       }
       Err(e) => {
         self.adblock_busy = false;
+        journal::log("extension", &format!("bloqueur de pubs : {}", e));
         self.adblock_error = format!("{} (nouvel essai au prochain démarrage)", e);
         self.push_adblock();
       }
@@ -1542,8 +1570,11 @@ impl App {
         self.adblock_busy = true;
         self.adblock_verify = true;
         self.adblock_sync();
+        // L'extension vient d'arriver dans le profil : icônes et fiche du Web Store à jour.
+        self.ext_changed();
       }
       Err(e) => {
+        journal::log("extension", &format!("bloqueur de pubs : {}", e));
         self.adblock_error = format!("Installation impossible : {}", e);
         self.push_adblock();
       }
@@ -1730,9 +1761,13 @@ impl App {
         }
         self.history.save();
         self.push_state();
+        journal::log("import", &format!("{} favoris, {} pages {}", marks, pages, errors.join(" ; ")));
         json!({"ok": errors.is_empty(), "bookmarks": marks, "history": pages, "error": errors.join(" ; ")})
       }
-      Err(e) => json!({"ok": false, "bookmarks": 0, "history": 0, "error": e}),
+      Err(e) => {
+        journal::log("import", &format!("échec : {}", e));
+        json!({"ok": false, "bookmarks": 0, "history": 0, "error": e})
+      }
     };
     self.send(src, json!({"type":"reply","req": req, "data": result}));
   }
@@ -2475,6 +2510,9 @@ impl App {
           let adblock_changed = s.adblock != self.settings.adblock;
           self.settings = s;
           self.settings.save();
+          if let Ok(mut l) = self.translate_lang.lock() {
+            *l = self.settings.translate_lang.clone();
+          }
           if theme_changed || glass_changed {
             self.broadcast_theme();
           }
@@ -2507,6 +2545,7 @@ impl App {
       "clear_data" => {
         let what: Vec<String> = m["what"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         if what.iter().any(|w| w == "history") {
+          journal::clear();
           self.history.entries.clear();
           self.history.save();
           self.closed.clear();
@@ -2732,6 +2771,7 @@ impl App {
       }
       "ext_remove" => {
         let id = m["id"].as_str().unwrap_or("").to_string();
+        journal::log("extension", &format!("suppression : {}", id));
         self.settings.pinned_extensions.retain(|x| x != &id);
         if id == UBO_LITE_ID {
           // Sinon il serait réinstallé au prochain démarrage.
@@ -2954,6 +2994,34 @@ impl App {
           }
         }
       }
+      // -------- Traduction
+      "translate_page" => {
+        self.close_popup();
+        let lang = m["lang"].as_str().map(String::from);
+        let url = self.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+        self.translate(self.active, Some(url), None, lang);
+      }
+      "translate_selection" => {
+        self.close_popup();
+        let lang = m["lang"].as_str().map(String::from);
+        let text = m["text"].as_str().unwrap_or("").to_string();
+        self.translate(self.active, None, Some(text), lang);
+      }
+      // -------- Journal (mode développeur)
+      "get_logs" => {
+        let data = if self.settings.developer_mode {
+          json!({"lines": journal::lines()})
+        } else {
+          json!({"lines": [], "error": "developer_mode_disabled"})
+        };
+        reply(self, data);
+      }
+      "clear_logs" => {
+        if self.settings.developer_mode {
+          journal::clear();
+        }
+        reply(self, json!(self.settings.developer_mode));
+      }
       // -------- Mises à jour
       "update_status" => reply(self, serde_json::to_value(self.updater.snapshot()).unwrap_or(Value::Null)),
       "update_check" => {
@@ -2964,6 +3032,22 @@ impl App {
       "update_restart" => self.update_restart(),
       _ => {}
     }
+  }
+
+  /// Ouvre la traduction d'une page (`url`) ou d'un texte dans un nouvel onglet, privé si la source l'est.
+  fn translate(&mut self, tab: u32, url: Option<String>, text: Option<String>, lang: Option<String>) {
+    let lang = lang.unwrap_or_else(|| self.settings.translate_lang.clone());
+    let target = match (&url, &text) {
+      (_, Some(t)) => translate::selection_url(t, &lang),
+      (Some(u), None) => translate::page_url(u, &lang),
+      _ => None,
+    };
+    let Some(target) = target else {
+      self.toast(if text.is_some() { "Aucun texte à traduire." } else { "Seules les pages web peuvent être traduites." });
+      return;
+    };
+    let private = self.tab(tab).map(|t| t.private).unwrap_or(false);
+    self.new_tab(&target, private, true);
   }
 
   fn save_all(&mut self) {
@@ -3279,7 +3363,13 @@ fn main() {
     unlocked_until: None,
     unlock_pending: false,
     ext_state: None,
+    translate_lang: Arc::new(Mutex::new(String::new())),
+    update_logged: "idle",
   };
+  journal::log("démarrage", &format!("RustNav {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+  if let Ok(mut l) = app.translate_lang.lock() {
+    *l = app.settings.translate_lang.clone();
+  }
   let n = app.update_notifier();
   app.updater.start(n);
   // Téléchargements interrompus lors de la dernière session
@@ -3427,6 +3517,9 @@ fn main() {
           let mut record = None;
           let mut grouped = false;
           if let Some(t) = app.tab_mut(tab) {
+            if started && !t.private && !url.is_empty() {
+              journal::log("navigation", &journal::clean_url(&url));
+            }
             t.loading = started;
             grouped = t.group_id.is_some();
             if !url.is_empty() {
@@ -3522,7 +3615,10 @@ fn main() {
         UserEvent::ExtInstalled(r) => match r {
           // Épinglée seulement si WebView2 l'accepte (voir on_ext_added).
           Ok((dir, name)) => app.install_extension_dir(dir, name, true),
-          Err(e) => app.toast(&format!("Échec de l'installation : {}", e)),
+          Err(e) => {
+            journal::log("extension", &format!("échec du téléchargement : {}", e));
+            app.toast(&format!("Échec de l'installation : {}", e));
+          }
         },
         #[cfg(windows)]
         UserEvent::ExtAdded { dir, pin, r } => app.on_ext_added(dir, pin, r),
@@ -3560,6 +3656,7 @@ fn main() {
             app.push_state();
           }
         }
+        UserEvent::Translate { tab, url, text } => app.translate(tab, url, text, None),
         UserEvent::Update(s) => app.on_update(s),
         #[cfg(windows)]
         UserEvent::AdblockState { installed, enabled } => app.on_adblock_state(installed, enabled),

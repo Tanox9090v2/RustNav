@@ -142,6 +142,11 @@ dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 #panel .seg{border-color:var(--line);background:var(--soft);padding:3px;gap:3px;border-radius:12px}
 #panel .seg button{border-radius:9px;border-left:0}
 .sw{border-radius:14px}
+#search{--sr:999px}
+#corner button{border-radius:999px}
+.tile .ic{border-radius:50%}
+.sw{border-radius:16px}
+#panel .seg,#panel .seg button{border-radius:999px}
 </style></head>
 <body>
 <div id="bg" class="grad"></div><div id="dim"></div>
@@ -237,7 +242,7 @@ const MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 
 const fmt = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const DEF = {
   bg: 'gradient', bgColor: '#1b2433', bgImage: '', dim: 0,
-  searchStyle: 'solid', searchColor: '', searchRadius: 24, searchSize: 48, showEngine: true,
+  searchStyle: 'solid', searchColor: '', searchRadius: 32, searchSize: 48, showEngine: true,
   clockSeconds: true, showDate: true, clockSize: 100, clockWeight: 'thin',
   showTiles: true, shortcutMode: 'custom', shortcuts: null, hiddenSites: [],
 };

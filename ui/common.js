@@ -168,8 +168,8 @@ window.rn = window.rn || {};
   // ------------------------------------------------------------ Thèmes
   rn.THEMES = [
     { id: 'system', name: 'Système', mode: 'auto', colors: ['#202124', '#ffffff', '#8ab4f8'] },
-    { id: 'dark', name: 'Sombre', mode: 'dark', colors: ['#121419', '#2a2e39', '#8fb4ff'] },
-    { id: 'light', name: 'Clair', mode: 'light', colors: ['#dee1e6', '#ffffff', '#1a73e8'] },
+    { id: 'dark', name: 'Sombre', mode: 'dark', colors: ['#1c1d21', '#2c2e34', '#a8c7fa'] },
+    { id: 'light', name: 'Clair', mode: 'light', colors: ['#dde3ed', '#ffffff', '#0b57d0'] },
     { id: 'emerald', name: 'Émeraude', mode: 'dark', colors: ['#0a1c15', '#12291f', '#34d399'] },
     { id: 'ruby', name: 'Rubis', mode: 'dark', colors: ['#1f0a10', '#2c1018', '#fb7185'] },
     { id: 'diamond', name: 'Diamant', mode: 'light', colors: ['#dfe9f3', '#f7fbff', '#1f6fae'] },

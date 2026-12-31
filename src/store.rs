@@ -111,7 +111,8 @@ pub struct AiSettings {
 impl Default for AiSettings {
   fn default() -> Self {
     Self {
-      enabled: true,
+      // Désactivée pour les nouvelles installations ; les réglages enregistrés sont conservés.
+      enabled: false,
       provider: "openai".into(),
       preset: "openai".into(),
       base_url: "https://api.openai.com/v1".into(),
@@ -262,12 +263,21 @@ pub struct Settings {
   pub ask_download_location: bool,
   pub downloads_dir: String,
   pub restore_tabs: Vec<String>,
+  /// Langue cible de la traduction (Google Translate).
+  pub translate_lang: String,
+  /// Boutons masqués de la barre d'outils (voir TOOLBAR_IDS).
+  pub toolbar_hidden: Vec<String>,
+  /// Mode développeur : donne accès au journal de diagnostic.
+  pub developer_mode: bool,
   pub pinned_extensions: Vec<String>,
   pub auto_update: bool,
   /// Personnalisation libre du nouvel onglet (gérée par ui/newtab.html).
   pub ntp: serde_json::Value,
   pub ai: AiSettings,
 }
+
+/// Boutons de la barre d'outils que l'utilisateur peut masquer.
+pub const TOOLBAR_IDS: [&str; 6] = ["translate", "screenshot", "ai", "extensions", "downloads", "star"];
 
 impl Default for Settings {
   fn default() -> Self {
@@ -291,6 +301,9 @@ impl Default for Settings {
       ask_download_location: false,
       downloads_dir: String::new(),
       restore_tabs: vec![],
+      translate_lang: "fr".into(),
+      toolbar_hidden: vec![],
+      developer_mode: false,
       pinned_extensions: vec![],
       auto_update: true,
       ntp: serde_json::json!({}),
@@ -323,6 +336,9 @@ impl Settings {
     } else {
       self.glass.tint = tint;
     }
+    self.translate_lang = crate::translate::lang(&self.translate_lang);
+    let mut seen = std::collections::HashSet::new();
+    self.toolbar_hidden.retain(|x| TOOLBAR_IDS.contains(&x.as_str()) && seen.insert(x.clone()));
     // Ancien moteur « custom » : moteur personnalisé.
     let old = std::mem::take(&mut self.custom_search_url);
     if self.search_engine == "custom" && !self.engines.iter().any(|e| e.id == "custom") {
@@ -1103,6 +1119,20 @@ pub fn unique_path(dir: &std::path::Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn nouveaux_reglages() {
+    let d = Settings::default();
+    assert!(!d.ai.enabled && !d.developer_mode);
+    assert_eq!(d.translate_lang, "fr");
+    // Réglages existants : le choix de l'utilisateur sur l'IA est conservé.
+    let mut s: Settings =
+      serde_json::from_str(r#"{"ai":{"enabled":true},"translate_lang":"x&y","toolbar_hidden":["ai","zzz","ai","star"]}"#).unwrap();
+    s.sanitize();
+    assert!(s.ai.enabled);
+    assert_eq!(s.translate_lang, "fr");
+    assert_eq!(s.toolbar_hidden, ["ai", "star"]);
+  }
 
   #[test]
   fn migration_theme_et_moteur_perso() {

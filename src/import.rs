@@ -63,8 +63,11 @@ fn gecko_root(rel: &str, linux: &str) -> Option<PathBuf> {
   }
 }
 
+/// Chrome range les favoris locaux dans `Bookmarks` et ceux du compte Google dans `AccountBookmarks`.
+const BOOKMARK_FILES: [&str; 2] = ["Bookmarks", "AccountBookmarks"];
+
 fn has_data(dir: &Path) -> bool {
-  dir.join("Bookmarks").is_file() || dir.join("History").is_file()
+  BOOKMARK_FILES.iter().chain(&["History"]).any(|f| dir.join(f).is_file())
 }
 
 pub fn detect() -> Vec<Profile> {
@@ -152,8 +155,42 @@ fn read_error(e: std::io::Error) -> String {
   }
 }
 
+fn entity(name: &str) -> Option<char> {
+  if let Some(n) = name.strip_prefix('#') {
+    let code = match n.strip_prefix(['x', 'X']) {
+      Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+      None => n.parse().ok()?,
+    };
+    return char::from_u32(code);
+  }
+  Some(match name {
+    "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "nbsp" => ' ',
+    "eacute" => 'é', "egrave" => 'è', "ecirc" => 'ê', "agrave" => 'à', "acirc" => 'â', "ccedil" => 'ç',
+    "icirc" => 'î', "iuml" => 'ï', "ocirc" => 'ô', "ugrave" => 'ù', "ucirc" => 'û', "Eacute" => 'É',
+    "uuml" => 'ü', "ouml" => 'ö', "auml" => 'ä', "szlig" => 'ß', "ntilde" => 'ñ', "aacute" => 'á',
+    "iacute" => 'í', "oacute" => 'ó', "uacute" => 'ú', "rsquo" => '’', "hellip" => '…', "ndash" => '–', "mdash" => '—',
+    _ => return None,
+  })
+}
+
+/// Décode les entités HTML en un seul passage (`&amp;lt;` donne `&lt;`).
 fn decode(s: &str) -> String {
-  s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").trim().to_string()
+  let mut out = String::with_capacity(s.len());
+  let mut rest = s;
+  while let Some(i) = rest.find('&') {
+    out.push_str(&rest[..i]);
+    rest = &rest[i + 1..];
+    let found = rest.find(';').filter(|&n| n <= 10).and_then(|n| entity(&rest[..n]).map(|c| (c, n)));
+    match found {
+      Some((c, n)) => {
+        out.push(c);
+        rest = &rest[n + 1..];
+      }
+      None => out.push('&'),
+    }
+  }
+  out.push_str(rest);
+  out.trim().to_string()
 }
 
 /// Valeur d'un attribut `nom="..."` dans une balise.
@@ -211,6 +248,9 @@ pub fn parse_html(html: &str) -> Data {
     }
   }
   d.other = stack.pop().map(|x| x.2).unwrap_or_default();
+  if d.bar.is_empty() && d.other.is_empty() {
+    d.errors.push("Aucun favori trouvé dans ce fichier.".into());
+  }
   d
 }
 
@@ -283,6 +323,13 @@ fn firefox_bookmarks(c: &Connection) -> rusqlite::Result<(Vec<Node>, Vec<Node>)>
   Ok((bar, other))
 }
 
+fn chromium_roots(v: &Value, d: &mut Data) {
+  d.bar.extend(chromium_list(&v["roots"]["bookmark_bar"]["children"]));
+  d.other.extend(chromium_list(&v["roots"]["other"]["children"]));
+  // « Favoris sur mobile » : rangés avec les autres.
+  d.other.extend(chromium_list(&v["roots"]["synced"]["children"]));
+}
+
 /// Lecture (bloquante : à appeler hors du fil d'interface).
 pub fn read(id: &str, bookmarks: bool, history: bool) -> Result<Data, String> {
   let p = detect().into_iter().find(|p| p.id == id).ok_or("Navigateur introuvable")?;
@@ -303,13 +350,12 @@ pub fn read(id: &str, bookmarks: bool, history: bool) -> Result<Data, String> {
       }
     }
   } else {
-    if bookmarks && p.dir.join("Bookmarks").is_file() {
-      match fs::read_to_string(p.dir.join("Bookmarks")).map_err(read_error).and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| e.to_string())) {
-        Ok(v) => {
-          d.bar = chromium_list(&v["roots"]["bookmark_bar"]["children"]);
-          d.other = chromium_list(&v["roots"]["other"]["children"]);
+    if bookmarks {
+      for file in BOOKMARK_FILES.map(|f| p.dir.join(f)).iter().filter(|f| f.is_file()) {
+        match fs::read_to_string(file).map_err(read_error).and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| e.to_string())) {
+          Ok(v) => chromium_roots(&v, &mut d),
+          Err(e) => d.errors.push(format!("Favoris : {e}")),
         }
-        Err(e) => d.errors.push(format!("Favoris : {e}")),
       }
     }
     if history && p.dir.join("History").is_file() {
@@ -342,15 +388,42 @@ fn build(b: &mut Bookmarks, n: Node, known: &std::collections::HashSet<String>, 
   Some(Bookmark { id: b.next_id, title: n.title, url: n.url, children })
 }
 
-/// Fusionne sans doublons ; renvoie (favoris ajoutés, pages d'historique ajoutées).
-pub fn merge(d: Data, b: &mut Bookmarks, h: &mut History) -> (usize, usize) {
-  let known: std::collections::HashSet<String> = b.all().into_iter().map(|(_, u)| u).collect();
-  let mut marks = 0;
-  for n in d.bar {
-    if let Some(x) = build(b, n, &known, &mut marks) {
-      b.bar.push(x);
+/// Ajoute un favori ou un dossier à la barre ; un dossier de même nom est complété.
+fn merge_into_bar(b: &mut Bookmarks, n: Node, count: &mut usize) {
+  fn insert(next_id: &mut u64, list: &mut Vec<Bookmark>, n: Node, count: &mut usize) {
+    if n.url.is_some() {
+      if list.iter().any(|x| x.url == n.url) {
+        return;
+      }
+      *count += 1;
+      *next_id += 1;
+      list.push(Bookmark { id: *next_id, title: n.title, url: n.url, children: vec![] });
+      return;
+    }
+    let found = list.iter().position(|x| x.url.is_none() && x.title == n.title);
+    let i = found.unwrap_or_else(|| {
+      *next_id += 1;
+      list.push(Bookmark { id: *next_id, title: n.title.clone(), url: None, children: vec![] });
+      list.len() - 1
+    });
+    for c in n.children {
+      insert(next_id, &mut list[i].children, c, count);
+    }
+    if found.is_none() && list[i].children.is_empty() {
+      list.remove(i);
     }
   }
+  insert(&mut b.next_id, &mut b.bar, n, count);
+}
+
+/// Fusionne sans doublons ; renvoie (favoris ajoutés, pages d'historique ajoutées).
+pub fn merge(d: Data, b: &mut Bookmarks, h: &mut History) -> (usize, usize) {
+  let mut marks = 0;
+  // La barre n'est comparée qu'à elle-même : un favori déjà rangé ailleurs doit quand même y revenir.
+  for n in d.bar {
+    merge_into_bar(b, n, &mut marks);
+  }
+  let known: std::collections::HashSet<String> = b.all().into_iter().map(|(_, u)| u).collect();
   let folder = Node { title: format!("Importés de {}", d.source), url: None, children: d.other };
   if let Some(x) = build(b, folder, &known, &mut marks) {
     b.other.push(x);
@@ -384,6 +457,24 @@ mod tests {
     assert_eq!(merge(data(), &mut b, &mut h).0, 0);
     assert_eq!(b.bar.len(), 2);
     assert_eq!(webkit_ms(11_644_473_601_000_000), 1000);
+  }
+
+  #[test]
+  fn barre_completee_meme_si_le_favori_existe_ailleurs() {
+    let html = r#"<DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Barre</H3><DL><p><DT><A HREF="https://a.fr/">A</A></DL><p></DL><p>"#;
+    let mut b = Bookmarks { next_id: 1, bar: vec![], other: vec![] };
+    let mut h = History::default();
+    b.other.push(Bookmark { id: 1, title: "A".into(), url: Some("https://a.fr/".into()), children: vec![] });
+    assert_eq!(merge(parse_html(html), &mut b, &mut h).0, 1);
+    assert_eq!(b.bar.len(), 1);
+    assert_eq!(merge(parse_html(html), &mut b, &mut h).0, 0);
+    assert_eq!(b.bar.len(), 1);
+  }
+
+  #[test]
+  fn entites_html() {
+    assert_eq!(decode("&#233;t&eacute; &amp;lt; A & B &#x41;"), "été &lt; A & B A");
+    assert!(!parse_html("<html>rien</html>").errors.is_empty());
   }
 
   #[test]

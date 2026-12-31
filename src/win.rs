@@ -20,6 +20,8 @@ use windows::Win32::UI::Shell::{
   FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FILEMUSTEXIST,
   FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, SIGDN_FILESYSPATH,
 };
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use wry::{WebView, WebViewExtWindows};
 
 fn read_stream(stream: &IStream) -> Vec<u8> {
@@ -203,6 +205,70 @@ pub fn on_fullscreen(wv: &WebView, mut cb: impl FnMut(bool) + 'static) {
   let mut token = 0i64;
   unsafe {
     let _ = wv.webview().add_ContainsFullScreenElementChanged(&handler, &mut token);
+  }
+}
+
+/// Ajoute « Traduire la page / la sélection » au menu contextuel natif des pages web.
+/// `pick` reçoit `(Some(url), None)` pour la page ou `(None, Some(texte))` pour la sélection.
+pub fn on_context_menu(wv: &WebView, lang: Arc<Mutex<String>>, pick: impl Fn(Option<String>, Option<String>) + 'static) {
+  use webview2_com::{ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler};
+  let pick = Rc::new(pick);
+  let core = wv.webview();
+  let (Ok(menu_core), Ok(env)) = (
+    core.cast::<ICoreWebView2_11>(),
+    core.cast::<ICoreWebView2_2>().and_then(|c| unsafe { c.Environment() }).and_then(|e| e.cast::<ICoreWebView2Environment9>()),
+  ) else {
+    return; // Runtime WebView2 trop ancien : menu natif seul.
+  };
+  let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+    let Some(args) = args else { return Ok(()) };
+    unsafe {
+      let target = args.ContextMenuTarget()?;
+      let mut s = PWSTR::null();
+      target.PageUri(&mut s)?;
+      let url = take_pwstr(s);
+      if !crate::translate::is_web(&url) {
+        return Ok(());
+      }
+      let mut has = BOOL(0);
+      target.HasSelection(&mut has)?;
+      let mut selection = String::new();
+      if has.as_bool() {
+        let mut s = PWSTR::null();
+        target.SelectionText(&mut s)?;
+        selection = take_pwstr(s);
+      }
+      let name = crate::translate::lang_name(&lang.lock().map(|l| l.clone()).unwrap_or_default());
+      let items = args.MenuItems()?;
+      let mut count = 0u32;
+      items.Count(&mut count)?;
+      let add = |index: u32, label: String, kind: COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND, choice: Option<(Option<String>, Option<String>)>| -> windows::core::Result<()> {
+        let item = env.CreateContextMenuItem(&HSTRING::from(label), None, kind)?;
+        if let Some(choice) = choice {
+          let pick = pick.clone();
+          let selected = CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+            pick(choice.0.clone(), choice.1.clone());
+            Ok(())
+          }));
+          let mut token = 0i64;
+          item.add_CustomItemSelected(&selected, &mut token)?;
+        }
+        items.InsertValueAtIndex(index, &item)
+      };
+      let mut at = count;
+      add(at, String::new(), COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR, None)?;
+      at += 1;
+      if !selection.trim().is_empty() {
+        add(at, format!("Traduire la sélection en {name}"), COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, Some((None, Some(selection))))?;
+        at += 1;
+      }
+      add(at, format!("Traduire la page en {name}"), COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, Some((Some(url), None)))?;
+    }
+    Ok(())
+  }));
+  let mut token = 0i64;
+  unsafe {
+    let _ = menu_core.add_ContextMenuRequested(&handler, &mut token);
   }
 }
 

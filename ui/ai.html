@@ -107,6 +107,10 @@ header{border-bottom-color:var(--line)}
 #modes button.on{background:var(--accent)}
 .msg{border-radius:16px}
 .msg.ai{border-color:var(--line)}
+.chip{border-radius:14px}
+#modes{gap:2px}
+#modes button{border-radius:999px}
+.composer{border-radius:22px}
 </style></head>
 <body>
 <div id="grip"></div>
@@ -205,12 +209,12 @@ log.addEventListener('click', async (e) => {
 
 function empty() {
   if (mode === 'chat') {
-    log.innerHTML = '<div class="empty"><div class="eic">' + rn.icon('sparkle', 24) + '</div><h3>Assistant RustNav</h3><p>Posez une question sur la page active, ou demandez de l\'aide sur n\'importe quelle fonction de RustNav.</p>' +
+    log.innerHTML = '<div class="empty"><div class="eic">' + rn.icon('sparkle', 24) + '</div><h3>Assistant RustNav</h3>' +
       '<div class="chips">' +
       '<button type="button" class="chip" data-act="Résume cette page de manière claire et structurée." data-p="1"><i data-icon="text" data-size="15"></i><span>Résumer la page</span></button>' +
       '<button type="button" class="chip" data-act="Explique ce que montre cette page et ce que je peux y faire." data-p="1"><i data-icon="eye" data-size="15"></i><span>Expliquer l\'écran</span></button>' +
       '<button type="button" class="chip" data-act="Traduis en français le contenu principal de cette page." data-p="1"><i data-icon="translate" data-size="15"></i><span>Traduire en FR</span></button>' +
-      '<button type="button" class="chip" data-act="Quelles sont les principales astuces et réglages de RustNav (Liquid Glass, raccourcis, synchro, bloqueur) ?" data-p="0"><i data-icon="info" data-size="15"></i><span>Guide RustNav</span></button>' +
+      '<button type="button" class="chip" data-act="Quelles sont les principales astuces et réglages de RustNav (Liquid Glass, raccourcis, bloqueur) ?" data-p="0"><i data-icon="info" data-size="15"></i><span>Guide RustNav</span></button>' +
       '</div></div>';
     log.querySelectorAll('.chip').forEach((c) => {
       c.onclick = () => {
@@ -220,7 +224,7 @@ function empty() {
       };
     });
   } else {
-    log.innerHTML = '<div class="empty"><div class="eic">' + rn.icon('bot', 24) + '</div><h3>Mode Agent</h3><p>Décrivez une tâche : l\'IA observe l\'écran en direct, clique, saisit et navigue pour vous.</p>' +
+    log.innerHTML = '<div class="empty"><div class="eic">' + rn.icon('bot', 24) + '</div><h3>Mode Agent</h3><p>Décrivez une tâche à effectuer.</p>' +
       '<p style="font-size:11px;opacity:.85">Ex. « Ouvre Wikipédia et cherche l\'histoire de Paris »</p></div>';
   }
 }

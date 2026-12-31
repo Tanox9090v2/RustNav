@@ -17,7 +17,8 @@ function rnSetHTML(el, html) { try { el.innerHTML = rnTT ? rnTT.createHTML(html)
     }, true);
   }
   window.addEventListener('mousedown', () => post({ cmd: 'mousedown' }), true);
-  window.addEventListener('mouseup', (e) => { if (e.button === 3) post({ cmd: 'key', k: 'BrowserBack' }); if (e.button === 4) post({ cmd: 'key', k: 'BrowserForward' }); }, true);
+  // En jeu (curseur capturé ou plein écran), les boutons latéraux appartiennent à la page.
+  window.addEventListener('mouseup', (e) => { if (document.pointerLockElement || document.fullscreenElement) return; if (e.button === 3) post({ cmd: 'key', k: 'BrowserBack' }); if (e.button === 4) post({ cmd: 'key', k: 'BrowserForward' }); }, true);
 
   // ---------------------------------------------------------------- URL (SPA) et favicon
   let lastUrl = location.href;

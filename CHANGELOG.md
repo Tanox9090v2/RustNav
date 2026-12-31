@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- Nouveau design, paramètres réorganisés, barre d'outils personnalisable / New design, reorganised settings, customisable toolbar
+- Traduction des pages et de la sélection / Page and selection translation
+- Mode développeur avec journal / Developer mode with log
+- Import des favoris corrigé (barre, compte Google) / Bookmark import fixes (bar, Google account)
+- Assistant IA désactivé par défaut / AI assistant off by default
+- L'installateur Windows ajoute WebView2 s'il manque / Windows installer adds WebView2 when missing
+
 ## 0.7.1 — correctif sélecteur de fichiers & import CSV / file picker & CSV import fix
 
 - Sélecteur de fichiers natif (Explorateur Windows `IFileOpenDialog` avec repli `GetOpenFileNameW`, Linux `zenity`/`kdialog`, macOS `osascript`) pour l'import de mots de passe CSV, de favoris HTML et les fonds d'écran / Native file picker dialog (Windows `IFileOpenDialog` with `GetOpenFileNameW` fallback, Linux `zenity`/`kdialog`, macOS `osascript`) for CSV password import, HTML bookmark import and wallpapers

@@ -9,23 +9,23 @@ RustNav fonctionne **en local** : pas de compte, pas de synchronisation, pas de 
 ![Nouvel onglet](docs/newtab-fr.png)
 ![Paramètres](docs/settings-fr.png)
 
-## Télécharger — version 0.7.1
+## Télécharger — version 0.8.0
 
 | Système | Fichiers |
 |---|---|
-| Windows — toutes architectures | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.1-windows-universal.exe) |
-| Windows x64 | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.1-windows-x64.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-windows-x64-portable.zip) |
-| Windows x86 (32 bits) | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.1-windows-x86.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-windows-x86-portable.zip) |
-| Windows ARM64 | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.7.1-windows-arm64.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-windows-arm64-portable.zip) |
-| macOS Apple Silicon + Intel | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-macos-universal.zip) |
-| macOS Apple Silicon | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-macos-arm64.zip) |
-| macOS Intel | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-macos-x64.zip) |
-| Linux x64 | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.1_amd64.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-linux-x64) |
-| Linux x86 (32 bits) | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.1_i386.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-linux-x86) |
-| Linux ARM64, Raspberry Pi OS 64-bit | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.1_arm64.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-linux-arm64) |
-| Linux ARMv7, Raspberry Pi OS 32-bit | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.7.1_armhf.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-linux-armv7) |
-| Android 7+ | [.apk](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-android.apk) |
-| iPhone / iPad (iOS 15+) | [.ipa](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.7.1-ios-unsigned.ipa) |
+| Windows — toutes architectures | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.8.0-windows-universal.exe) |
+| Windows x64 | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.8.0-windows-x64.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-windows-x64-portable.zip) |
+| Windows x86 (32 bits) | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.8.0-windows-x86.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-windows-x86-portable.zip) |
+| Windows ARM64 | [installateur](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-Setup-0.8.0-windows-arm64.exe) · [portable](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-windows-arm64-portable.zip) |
+| macOS Apple Silicon + Intel | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-macos-universal.zip) |
+| macOS Apple Silicon | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-macos-arm64.zip) |
+| macOS Intel | [.zip](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-macos-x64.zip) |
+| Linux x64 | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.8.0_amd64.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-linux-x64) |
+| Linux x86 (32 bits) | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.8.0_i386.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-linux-x86) |
+| Linux ARM64, Raspberry Pi OS 64-bit | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.8.0_arm64.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-linux-arm64) |
+| Linux ARMv7, Raspberry Pi OS 32-bit | [.deb](https://github.com/Tanox9090v2/RustNav/releases/latest/download/rustnav_0.8.0_armhf.deb) · [binaire](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-linux-armv7) |
+| Android 7+ | [.apk](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-android.apk) |
+| iPhone / iPad (iOS 15+) | [.ipa](https://github.com/Tanox9090v2/RustNav/releases/latest/download/RustNav-0.8.0-ios-unsigned.ipa) |
 
 Toutes les versions : [Releases](https://github.com/Tanox9090v2/RustNav/releases).
 
@@ -50,7 +50,7 @@ Toutes les versions : [Releases](https://github.com/Tanox9090v2/RustNav/releases
 
 ## Services contactés
 
-En dehors des sites que vous visitez : votre moteur de recherche (suggestions), le Chrome Web Store (extensions, uBlock Origin Lite), SmartScreen, GitHub (mises à jour, désactivable) et le fournisseur d'IA que vous configurez.
+En dehors des sites que vous visitez : votre moteur de recherche (suggestions), le Chrome Web Store (extensions, uBlock Origin Lite), Google Traduction (seulement quand vous demandez une traduction), SmartScreen, GitHub (mises à jour, désactivable) et le fournisseur d'IA que vous configurez.
 
 ## Compiler
 
