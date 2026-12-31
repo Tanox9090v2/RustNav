@@ -240,6 +240,30 @@ pub fn can_go(wv: &WebView) -> (bool, bool) {
 }
 
 /// Plein écran HTML5 (vidéos YouTube, etc.).
+/// Processus du moteur arrêté ou bloqué (sans cela, la fenêtre reste vide).
+pub fn on_process_failed(wv: &WebView, mut cb: impl FnMut(i32) + 'static) {
+  let handler = webview2_com::ProcessFailedEventHandler::create(Box::new(move |_, args| {
+    if let Some(a) = args {
+      let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+      unsafe {
+        let _ = a.ProcessFailedKind(&mut kind);
+      }
+      cb(kind.0);
+    }
+    Ok(())
+  }));
+  let mut token = 0i64;
+  unsafe {
+    let _ = wv.webview().add_ProcessFailed(&handler, &mut token);
+  }
+}
+
+pub fn reload(wv: &WebView) {
+  unsafe {
+    let _ = wv.webview().Reload();
+  }
+}
+
 pub fn on_fullscreen(wv: &WebView, mut cb: impl FnMut(bool) + 'static) {
   use webview2_com::ContainsFullScreenElementChangedEventHandler;
   let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {

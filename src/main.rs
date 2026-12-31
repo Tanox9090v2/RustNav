@@ -15,6 +15,7 @@ mod store;
 mod translate;
 mod unlock;
 mod update;
+mod watchdog;
 #[cfg(windows)]
 mod win;
 
@@ -100,6 +101,8 @@ enum UserEvent {
   ExtList { req: Option<(Src, Value)>, list: Vec<Value> },
   Reply { src: Src, req: Value, data: Value },
   HtmlFullscreen { tab: u32, on: bool },
+  #[cfg_attr(not(windows), allow(dead_code))]
+  ProcessFailed { src: Src, kind: i32 },
   Toast(String),
   /// Choix « Traduire… » du menu contextuel d'une page.
   #[cfg_attr(not(windows), allow(dead_code))]
@@ -208,6 +211,8 @@ struct App {
   sessions: Sessions,
   crash_restore: Option<store::SessionSnapshot>,
   session_dirty: bool,
+  restarting: bool,
+  started: Instant,
   last_mem_tick: Instant,
   last_session_save: Instant,
   last_auto_point: Instant,
@@ -707,6 +712,10 @@ impl App {
     #[cfg(windows)]
     {
       let p = self.proxy.clone();
+      let pf = self.proxy.clone();
+      win::on_process_failed(&wv, move |kind| {
+        let _ = pf.send_event(UserEvent::ProcessFailed { src: Src::Tab(id), kind });
+      });
       win::on_fullscreen(&wv, move |on| {
         let _ = p.send_event(UserEvent::HtmlFullscreen { tab: id, on });
       });
@@ -813,6 +822,47 @@ impl App {
     false
   }
 
+  /// Moteur arrêté : sans réaction la fenêtre reste vide, seule la couleur de fond visible.
+  fn on_process_failed(&mut self, src: Src, kind: i32) {
+    let target = match src {
+      Src::Tab(id) => format!("onglet {id}"),
+      _ => "interface".into(),
+    };
+    journal::log("moteur", &format!("processus défaillant (type {kind}, {target})"));
+    #[cfg(windows)]
+    match kind {
+      // Processus navigateur arrêté : toutes les vues sont mortes, seul un redémarrage les rend.
+      // Chaque vue signale le même arrêt : un seul redémarrage, sinon les fenêtres se multiplient.
+      0 if !self.restarting => {
+        self.restarting = true;
+        // Pas de boucle de redémarrages si le moteur tombe dès le lancement.
+        if self.started.elapsed() < Duration::from_secs(30) {
+          return;
+        }
+        self.save_all();
+        // Traité comme un plantage : les onglets sont proposés ou restaurés au retour.
+        self.sessions.clean_exit = false;
+        self.sessions.save();
+        if update::relaunch().is_ok() {
+          let _ = self.proxy.send_event(UserEvent::Toast("__restart__".into()));
+        }
+      }
+      // Page arrêtée ou bloquée : rechargement.
+      1 | 2 => {
+        let view = match src {
+          Src::Tab(id) => self.tab(id).and_then(|t| t.wv.as_ref()),
+          _ => Some(&self.chrome),
+        };
+        if let Some(wv) = view {
+          win::reload(wv);
+        }
+        self.layout();
+        self.push_state();
+      }
+      _ => {}
+    }
+  }
+
   /// Économiseur de mémoire : appelé régulièrement, agit sur les seuls onglets masqués.
   fn memory_tick(&mut self) {
     if self.last_mem_tick.elapsed() < Duration::from_secs(5) {
@@ -832,7 +882,8 @@ impl App {
       if t.id == active {
         continue;
       }
-      if t.loading || playing_audio(wv) {
+      // Les pages internes partagent leur processus avec l'interface : jamais mises en veille.
+      if t.loading || is_internal(&t.url) || playing_audio(wv) {
         wake(wv, &mut t.mem);
         t.hidden_since = None;
         continue;
@@ -1921,6 +1972,10 @@ impl App {
   fn on_ipc(&mut self, src: Src, uri: String, body: String) {
     let Ok(m) = serde_json::from_str::<Value>(&body) else { return };
     let cmd = m["cmd"].as_str().unwrap_or("").to_string();
+    // Dernières actions de l'interface, pour reproduire un blocage (nom seul, sans données).
+    if matches!(src, Src::Chrome | Src::Popup) && !matches!(cmd.as_str(), "mousedown" | "suggest" | "popup_close" | "get") {
+      journal::log("action", &cmd.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(30).collect::<String>());
+    }
     let trusted = match src {
       Src::Chrome | Src::Ai => is_internal(&uri),
       // Une pop-up d'extension (chrome-extension://) est du code tiers : jamais de confiance.
@@ -3208,6 +3263,16 @@ impl App {
         }
         reply(self, json!(self.settings.developer_mode));
       }
+      "logs_folder" if src == Src::Chrome || matches!(src, Src::Tab(_) if is_internal(&uri)) => {
+        let dir = store::data_dir().join("logs");
+        #[cfg(windows)]
+        let program = "explorer";
+        #[cfg(target_os = "macos")]
+        let program = "open";
+        #[cfg(target_os = "linux")]
+        let program = "xdg-open";
+        let _ = std::process::Command::new(program).arg(dir).spawn();
+      }
       // -------- Mises à jour
       "update_status" => reply(self, serde_json::to_value(self.updater.snapshot()).unwrap_or(Value::Null)),
       "update_check" => {
@@ -3480,6 +3545,13 @@ fn main() {
     .expect("WebView2 est requis (https://developer.microsoft.com/microsoft-edge/webview2/)");
   #[cfg(windows)]
   win::lock_zoom_100(&chrome);
+  #[cfg(windows)]
+  {
+    let p = proxy.clone();
+    win::on_process_failed(&chrome, move |kind| {
+      let _ = p.send_event(UserEvent::ProcessFailed { src: Src::Chrome, kind });
+    });
+  }
   let _ = chrome.zoom(1.0);
 
   let dl_dir = Arc::new(Mutex::new(settings.downloads_path()));
@@ -3530,6 +3602,8 @@ fn main() {
     sessions,
     crash_restore,
     session_dirty: false,
+    restarting: false,
+    started: Instant::now(),
     last_mem_tick: Instant::now(),
     last_session_save: Instant::now(),
     last_auto_point: Instant::now(),
@@ -3560,6 +3634,9 @@ fn main() {
     translate_lang: Arc::new(Mutex::new(String::new())),
     update_logged: "idle",
   };
+  journal::init(&store::data_dir().join("logs"));
+  std::panic::set_hook(Box::new(|info| journal::log("plantage", &info.to_string())));
+  watchdog::start();
   journal::log("démarrage", &format!("RustNav {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
   if let Ok(mut l) = app.translate_lang.lock() {
     *l = app.settings.translate_lang.clone();
@@ -3637,6 +3714,7 @@ fn main() {
       ControlFlow::WaitUntil(Instant::now() + Duration::from_secs(5))
     };
 
+    watchdog::beat();
     app.memory_tick();
     // Contrôlé à chaque événement : une page bavarde repoussait sans cesse la minuterie.
     if app.history_dirty && app.last_save.elapsed() > Duration::from_secs(8) {
@@ -3864,6 +3942,7 @@ fn main() {
           }
         }
         UserEvent::Reply { src, req, data } => app.send(src, json!({"type":"reply","req": req, "data": data})),
+        UserEvent::ProcessFailed { src, kind } => app.on_process_failed(src, kind),
         UserEvent::HtmlFullscreen { tab, on } => {
           if tab == app.active {
             app.html_fullscreen = on;
@@ -3872,7 +3951,10 @@ fn main() {
           }
         }
         UserEvent::Toast(msg) => {
-          if msg == "__exit__" {
+          if msg == "__restart__" {
+            // Session déjà enregistrée : ne pas la marquer comme fermeture normale.
+            *control_flow = ControlFlow::Exit;
+          } else if msg == "__exit__" {
             app.save_all();
             *control_flow = ControlFlow::Exit;
           } else {

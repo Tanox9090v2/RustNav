@@ -19,13 +19,10 @@ body{background:transparent;color:var(--fg);display:flex;flex-direction:column;a
 #bg{position:fixed;inset:-40px;z-index:-2;background:
   radial-gradient(1200px 700px at 15% 20%,var(--g1),transparent 60%),
   radial-gradient(1000px 600px at 85% 30%,var(--g2),transparent 60%),
-  radial-gradient(900px 700px at 50% 100%,var(--g3),transparent 60%),var(--gbase);
-  animation:drift 24s ease-in-out infinite alternate}
-#bg.color,#bg.image{inset:0;animation:none}
+  radial-gradient(900px 700px at 50% 100%,var(--g3),transparent 60%),var(--gbase);}
+#bg.color,#bg.image{inset:0}
 #bg.image{background-size:cover;background-position:center;background-repeat:no-repeat}
-:root[data-theme=diamond] #bg.grad::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.55) 45%,transparent 60%);background-size:250% 100%;animation:shine 9s ease-in-out infinite}
-@keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(28px,-18px) scale(1.04)}100%{transform:translate(-24px,16px) scale(1.02);filter:hue-rotate(18deg)}}
-@keyframes shine{0%{background-position:120% 0}100%{background-position:-120% 0}}
+:root[data-theme=diamond] #bg.grad::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.55) 45%,transparent 60%);background-size:250% 100%;background-position:40% 0}
 #dim{position:fixed;inset:0;z-index:-1;background:#000;opacity:0;pointer-events:none}
 #clock{font-size:calc(clamp(64px,13vw,168px) * var(--csize,1));font-weight:200;letter-spacing:-2px;line-height:1;text-shadow:0 4px 30px var(--fg-shadow);font-variant-numeric:tabular-nums}
 #clock .s{font-size:.38em;opacity:.7;margin-left:6px;font-weight:300}
@@ -596,7 +593,7 @@ $('#askai').onclick = () => rn.post({ cmd: 'ai_toggle', open: true });
 
 rn.handlers.theme = (m) => { if (m.theme) { theme = m.theme; rn.theme(theme); } if (m.glass) { G = Object.assign({}, DEF_GLASS, m.glass); rn.glass(G); } };
 
-tick(); setInterval(tick, 250);
+tick(); setInterval(tick, 1000);
 
 (async function init() {
   const [c, sites] = await Promise.all([rn.call('get', { what: 'newtab' }), rn.call('get', { what: 'top_sites' })]);

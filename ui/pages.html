@@ -908,7 +908,8 @@ async function pageSettings() {
   main.appendChild(el('<h2 id="developer">Développeur</h2>'));
   const dv = el('<div class="card"></div>'); main.appendChild(dv);
   const rd = el(toggle('Mode développeur')); dv.appendChild(rd);
-  const lv = el('<div class="row col"><div style="display:flex;gap:8px;align-items:center"><div class="l">Journal</div><button class="btn" id="lref">' + I('refresh', 14) + 'Actualiser</button><button class="btn" id="lcopy">' + I('copy', 14) + 'Copier</button><button class="btn danger" id="lclr">' + I('trash', 14) + 'Effacer</button></div><pre id="logs" data-noi18n></pre></div>');
+  const lv = el('<div class="row col"><div style="display:flex;gap:8px;align-items:center"><div class="l">Journal</div><button class="btn" id="lref">' + I('refresh', 14) + 'Actualiser</button><button class="btn" id="lcopy">' + I('copy', 14) + 'Copier</button><button class="btn danger" id="lclr">' + I('trash', 14) + 'Effacer</button><button class="btn" id="ldir">' + I('file', 14) + 'Dossier des journaux</button></div><pre id="logs" data-noi18n></pre></div>');
+  $('#ldir', lv).onclick = () => rn.post({ cmd: 'logs_folder' });
   dv.appendChild(lv);
   const logs = $('#logs', lv);
   const loadLogs = async () => {
