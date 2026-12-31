@@ -23,4 +23,14 @@
   <string name="local">Lokaler Browser: kein Konto, keine Cloud.</string>
   <string name="menu">Menü</string>
   <string name="back">Zurück</string>
+  <string name="allow">Zulassen</string>
+  <string name="block">Blockieren</string>
+  <string name="camera">Diese Website möchte die Kamera verwenden.</string>
+  <string name="microphone">Diese Website möchte das Mikrofon verwenden.</string>
+  <string name="location">Diese Website möchte Ihren Standort erfahren.</string>
+  <string name="insecure">Unsichere Verbindung blockiert (ungültiges Zertifikat).</string>
+  <string name="loadfail">Diese Seite kann nicht geladen werden.</string>
+  <string name="downloadfail">Download fehlgeschlagen</string>
+  <string name="saved">In Downloads gespeichert</string>
+  <string name="ok">OK</string>
 </resources>

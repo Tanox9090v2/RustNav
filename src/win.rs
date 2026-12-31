@@ -55,6 +55,56 @@ pub fn capture(wv: &WebView, done: impl FnOnce(Vec<u8>) + 'static) -> bool {
   }
 }
 
+/// Son en cours de lecture (vidéo, musique, appel, flux de jeu).
+pub fn playing_audio(wv: &WebView) -> bool {
+  unsafe {
+    let Ok(w) = wv.webview().cast::<ICoreWebView2_8>() else { return false };
+    let mut on = BOOL::default();
+    w.IsDocumentPlayingAudio(&mut on).is_ok() && on.as_bool()
+  }
+}
+
+pub fn set_memory_low(wv: &WebView, low: bool) {
+  unsafe {
+    if let Ok(w) = wv.webview().cast::<ICoreWebView2_19>() {
+      let _ = w.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+    }
+  }
+}
+
+/// Suspend une WebView masquée ; sans effet si le moteur refuse (page visible, outils ouverts…).
+pub fn suspend(wv: &WebView) {
+  unsafe {
+    if let Ok(w) = wv.webview().cast::<ICoreWebView2_3>() {
+      let _ = w.TrySuspend(&webview2_com::TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+    }
+  }
+}
+
+pub fn resume(wv: &WebView) {
+  unsafe {
+    if let Ok(w) = wv.webview().cast::<ICoreWebView2_3>() {
+      let _ = w.Resume();
+    }
+  }
+}
+
+pub fn clear_browsing(wv: &WebView, cookies: bool, cache: bool) {
+  let mut kinds = 0;
+  if cookies {
+    kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE.0;
+  }
+  if cache {
+    kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE.0;
+  }
+  unsafe {
+    if let Ok(p) = wv.webview().cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>()) {
+      let done = webview2_com::ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(())));
+      let _ = p.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS(kinds), &done);
+    }
+  }
+}
+
 fn profile(wv: &WebView) -> windows::core::Result<ICoreWebView2Profile7> {
   unsafe { wv.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile7>() }
 }

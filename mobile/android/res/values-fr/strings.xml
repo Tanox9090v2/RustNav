@@ -23,4 +23,14 @@
   <string name="local">Navigateur local : sans compte ni cloud.</string>
   <string name="menu">Menu</string>
   <string name="back">Retour</string>
+  <string name="allow">Autoriser</string>
+  <string name="block">Bloquer</string>
+  <string name="camera">Ce site veut utiliser votre caméra.</string>
+  <string name="microphone">Ce site veut utiliser votre micro.</string>
+  <string name="location">Ce site veut connaître votre position.</string>
+  <string name="insecure">Connexion non sécurisée bloquée (certificat invalide).</string>
+  <string name="loadfail">Impossible de charger cette page.</string>
+  <string name="downloadfail">Échec du téléchargement</string>
+  <string name="saved">Enregistré dans les téléchargements</string>
+  <string name="ok">OK</string>
 </resources>

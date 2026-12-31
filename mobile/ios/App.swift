@@ -31,8 +31,47 @@ struct Entry: Codable {
   let title: String
 }
 
-final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigationDelegate, WKUIDelegate {
-  private var tabs: [WKWebView] = []
+/// Un onglet : sa vue web n'existe que tant qu'il est affiché ou récemment utilisé.
+final class Tab {
+  var web: WKWebView?
+  var url: URL?
+  var title = ""
+  var state: Any?
+  var desktop = false
+  var popup = false
+  /// Fenêtre ouverte par script et encore reliée à son ouvreur (connexion OAuth, paiement).
+  var linked = false
+  weak var opener: Tab?
+  var used = Date()
+  var crashed = Date.distantPast
+  var observations: [NSKeyValueObservation] = []
+}
+
+/// Vrai si la page ne doit pas être libérée : saisie en cours ou confirmation demandée avant de quitter.
+private let busyScript = """
+(function(){try{
+if(window.onbeforeunload)return true;
+function busy(d){
+if([].some.call(d.querySelectorAll('audio,video'),function(m){return !m.paused&&!m.ended}))return true;
+var a=d.activeElement;if(a&&a.isContentEditable&&a.textContent.trim())return true;
+if([].some.call(d.querySelectorAll('input,textarea'),function(e){var t=e.type;
+if(t==='hidden'||t==='submit'||t==='button'||t==='reset'||t==='image')return false;
+if(t==='checkbox'||t==='radio')return e.checked!==e.defaultChecked;
+return e.value!==e.defaultValue}))return true;
+if([].some.call(d.querySelectorAll('select'),function(s){var o=[].slice.call(s.options);
+return o.some(function(x){return x.defaultSelected})
+?o.some(function(x){return x.selected!==x.defaultSelected}):s.selectedIndex>0}))return true;
+return [].some.call(d.querySelectorAll('iframe'),function(f){
+try{return f.contentDocument?busy(f.contentDocument):false}catch(e){return false}})}
+return busy(document)}catch(e){return true}})()
+"""
+
+/// Au-delà de ce délai sans être affiché, un onglet est mis en veille.
+private let idleDelay: TimeInterval = 15 * 60
+
+final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigationDelegate, WKUIDelegate,
+  WKDownloadDelegate {
+  private var tabs: [Tab] = []
   private var current = 0
   private let stage = UIView()
   private let address = UITextField()
@@ -40,9 +79,12 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
   private let menuButton = UIButton(type: .system)
   private let progress = UIProgressView(progressViewStyle: .bar)
   private var observation: NSKeyValueObservation?
+  private var downloads: [ObjectIdentifier: (download: WKDownload, file: URL?)] = [:]
+  private var sweep: Timer?
+  private let maxLive = ProcessInfo.processInfo.physicalMemory < 3_000_000_000 ? 2 : 4
   private let store = UserDefaults.standard
 
-  private var visible: WKWebView { tabs[current] }
+  private var visible: WKWebView { wake(tabs[current]) }
   private var engine: Int { max(0, min(engines.count - 1, store.integer(forKey: "engine"))) }
   private var homeFile: URL? { Bundle.main.url(forResource: "home", withExtension: "html") }
 
@@ -51,9 +93,25 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     view.backgroundColor = UIColor(red: 18 / 255, green: 20 / 255, blue: 25 / 255, alpha: 1)
     buildUI()
     let saved = store.stringArray(forKey: "session") ?? []
+    let titles = store.stringArray(forKey: "titles") ?? []
     let index = store.integer(forKey: "current")
-    for url in saved { newTab(URL(string: url)) }
+    for (i, address) in saved.enumerated() {
+      let tab = Tab()
+      tab.url = URL(string: address)
+      tab.title = i < titles.count ? titles[i] : ""
+      tabs.append(tab)
+    }
     if tabs.isEmpty { newTab(nil) } else { show(max(0, min(index, tabs.count - 1))) }
+    NotificationCenter.default.addObserver(self, selector: #selector(saveSession),
+                                           name: UIApplication.didEnterBackgroundNotification, object: nil)
+    sweep = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { [weak self] _ in
+      self?.suspendHidden(idleDelay)
+    }
+  }
+
+  override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    suspendHidden(0)
   }
 
   private func buildUI() {
@@ -110,38 +168,142 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
   // MARK: onglets
 
   private func newTab(_ url: URL?) {
-    let config = WKWebViewConfiguration()
-    config.allowsInlineMediaPlayback = true
-    let web = WKWebView(frame: .zero, configuration: config)
-    web.navigationDelegate = self
-    web.uiDelegate = self
-    web.allowsBackForwardNavigationGestures = true
-    tabs.append(web)
-    if let url = url, isWeb(url) { web.load(URLRequest(url: url)) } else { loadHome(web) }
+    let tab = Tab()
+    tab.url = url
+    tabs.append(tab)
     show(tabs.count - 1)
   }
 
+  private func makeWeb(_ tab: Tab, _ configuration: WKWebViewConfiguration) -> WKWebView {
+    let web = WKWebView(frame: .zero, configuration: configuration)
+    web.navigationDelegate = self
+    web.uiDelegate = self
+    web.allowsBackForwardNavigationGestures = true
+    tab.web = web
+    // L'adresse et le titre suivent aussi les changements sans rechargement (pushState).
+    tab.observations = [
+      web.observe(\.url) { [weak self, weak tab] web, _ in
+        guard let url = web.url else { return }
+        tab?.url = url
+        self?.refresh()
+      },
+      web.observe(\.title) { [weak tab] web, _ in
+        if let title = web.title, !title.isEmpty { tab?.title = title }
+      },
+    ]
+    return web
+  }
+
+  /// Recrée la vue web d'un onglet en veille ou restauré.
+  @discardableResult
+  private func wake(_ tab: Tab) -> WKWebView {
+    if let web = tab.web { return web }
+    let configuration = WKWebViewConfiguration()
+    configuration.allowsInlineMediaPlayback = true
+    let web = makeWeb(tab, configuration)
+    if let state = tab.state {
+      web.interactionState = state
+    } else if let url = tab.url, isWeb(url) {
+      web.load(URLRequest(url: url))
+    } else {
+      loadHome(web)
+    }
+    tab.state = nil
+    return web
+  }
+
+  private func owner(of web: WKWebView) -> Tab? {
+    tabs.first { $0.web === web }
+  }
+
+  private func isVisible(_ web: WKWebView) -> Bool {
+    current < tabs.count && tabs[current].web === web
+  }
+
   private func show(_ index: Int) {
+    if current < tabs.count { tabs[current].used = Date() }
     current = index
-    let web = tabs[index]
+    let tab = tabs[index]
+    let web = wake(tab)
+    tab.used = Date()
     stage.subviews.forEach { $0.removeFromSuperview() }
     web.frame = stage.bounds
     web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     stage.addSubview(web)
     observation = web.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] web, _ in
       self?.progress.progress = Float(web.estimatedProgress)
-      self?.progress.isHidden = web.estimatedProgress >= 1
+      self?.progress.isHidden = web.estimatedProgress >= 1 || web.estimatedProgress <= 0
     }
     address.resignFirstResponder()
     refresh()
+    saveSession()
+    limitLive()
   }
 
   private func closeTab(_ index: Int) {
-    let web = tabs.remove(at: index)
-    web.removeFromSuperview()
+    guard index < tabs.count else { return }
+    let shown = tabs[current]
+    let tab = tabs.remove(at: index)
+    for other in tabs where other.opener === tab {
+      other.opener = nil
+      other.linked = false
+    }
+    tab.observations = []
+    tab.web?.removeFromSuperview()
+    tab.web = nil
     if current > index { current -= 1 }
-    if tabs.isEmpty { newTab(nil) } else { show(min(current, tabs.count - 1)) }
-    saveSession()
+    if tabs.isEmpty {
+      current = 0
+      newTab(nil)
+    } else if tab === shown {
+      // La fermeture d'une fenêtre ouverte par un site ramène à ce site.
+      current = min(current, tabs.count - 1)
+      show(tabs.firstIndex { $0 === tab.opener } ?? current)
+    } else {
+      refresh()
+      saveSession()
+    }
+  }
+
+  // MARK: mémoire
+
+  private func needed(_ tab: Tab) -> Bool {
+    if current < tabs.count && tabs[current] === tab { return true }
+    if tab.linked || tabs.contains(where: { $0.opener === tab && $0.linked }) { return true }
+    return downloads.values.contains { $0.download.webView != nil && $0.download.webView === tab.web }
+  }
+
+  /// Libère les onglets cachés les plus anciens au-delà du nombre maximal gardé en mémoire.
+  private func limitLive() {
+    let hidden = tabs.enumerated()
+      .filter { $0.offset != current && $0.element.web != nil }
+      .map { $0.element }
+      .sorted { $0.used > $1.used }
+    hidden.dropFirst(maxLive - 1).forEach(suspend)
+  }
+
+  private func suspendHidden(_ idle: TimeInterval) {
+    let now = Date()
+    for tab in tabs where tab.web != nil && now.timeIntervalSince(tab.used) >= idle { suspend(tab) }
+  }
+
+  /// Ne coupe ni un son en cours, ni la caméra ou le micro, et ne perd pas une saisie.
+  private func suspend(_ tab: Tab) {
+    guard let web = tab.web, !needed(tab),
+          web.cameraCaptureState == WKMediaCaptureState.none,
+          web.microphoneCaptureState == WKMediaCaptureState.none else { return }
+    let used = tab.used
+    web.requestMediaPlaybackState { [weak self] playback in
+      guard playback != .playing else { return }
+      web.evaluateJavaScript(busyScript) { result, _ in
+        guard let self = self, (result as? Bool) == false, tab.web === web, tab.used == used,
+              self.tabs.contains(where: { $0 === tab }), !self.needed(tab) else { return }
+        tab.state = web.interactionState
+        tab.observations = []
+        web.removeFromSuperview()
+        tab.web = nil
+      }
+    }
   }
 
   private func loadHome(_ web: WKWebView) {
@@ -151,19 +313,21 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
   }
 
   private func isWeb(_ url: URL) -> Bool {
-    url.scheme == "http" || url.scheme == "https"
+    let scheme = url.scheme?.lowercased()
+    return scheme == "http" || scheme == "https"
   }
 
   private func refresh() {
+    guard current < tabs.count else { return }
     tabButton.setTitle("\(tabs.count)", for: .normal)
     if !address.isFirstResponder {
-      let url = visible.url
-      address.text = url.map { isWeb($0) ? $0.absoluteString : "" } ?? ""
+      address.text = tabs[current].url.map { isWeb($0) ? $0.absoluteString : "" } ?? ""
     }
   }
 
-  private func saveSession() {
+  @objc private func saveSession() {
     store.set(tabs.map { $0.url.map { isWeb($0) ? $0.absoluteString : "" } ?? "" }, forKey: "session")
+    store.set(tabs.map { $0.url.map { isWeb($0) } == true ? $0.title : "" }, forKey: "titles")
     store.set(current, forKey: "current")
   }
 
@@ -173,52 +337,218 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     let text = (field.text ?? "").trimmingCharacters(in: .whitespaces)
     field.resignFirstResponder()
     if text.isEmpty { return true }
+    let lower = text.lowercased()
     var target: URL?
-    if text.hasPrefix("http://") || text.hasPrefix("https://") {
+    if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
       target = URL(string: text)
-    } else if !text.contains(" ") && text.range(of: "^[^/]+\\.[A-Za-z]{2,}(:[0-9]+)?(/.*)?$", options: .regularExpression) != nil {
+    } else if text.range(of: "^(?i)(localhost|[0-9]{1,3}(\\.[0-9]{1,3}){3})(:[0-9]+)?([/?#]\\S*)?$",
+                         options: .regularExpression) != nil {
+      target = URL(string: "http://" + text)
+    } else if text.range(of: "^[^\\s/?#@]+\\.\\p{L}{2,}(:[0-9]+)?([/?#]\\S*)?$", options: .regularExpression) != nil {
       target = URL(string: "https://" + text)
     }
     if target == nil {
-      var allowed = CharacterSet.alphanumerics
-      allowed.insert(charactersIn: "-._~")
+      var allowed = CharacterSet()
+      allowed.insert(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
       target = URL(string: engines[engine].search + (text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""))
     }
     if let target = target { visible.load(URLRequest(url: target)) }
     return true
   }
 
-  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-               decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    guard let url = action.request.url, let scheme = url.scheme else { return decisionHandler(.cancel) }
+  /// Schémas confiés à d'autres applications, seulement sur un lien touché par l'utilisateur.
+  private func openExternal(_ url: URL, _ action: WKNavigationAction) -> Bool {
+    guard ["mailto", "tel", "sms"].contains(url.scheme?.lowercased() ?? "") else { return false }
+    if action.navigationType == .linkActivated { UIApplication.shared.open(url) }
+    return true
+  }
+
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
+               decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+    preferences.preferredContentMode = owner(of: webView)?.desktop == true ? .desktop : .recommended
+    guard let url = action.request.url, let scheme = url.scheme?.lowercased() else {
+      return decisionHandler(.cancel, preferences)
+    }
+    if openExternal(url, action) { return decisionHandler(.cancel, preferences) }
     switch scheme {
-    case "http", "https", "about", "blob", "data":
-      decisionHandler(.allow)
+    case "http", "https", "blob", "data":
+      decisionHandler(action.shouldPerformDownload ? .download : .allow, preferences)
+    case "about":
+      decisionHandler(.allow, preferences)
     case "file":
       // Seule la page d'accueil embarquée est autorisée.
-      decisionHandler(url.path == homeFile?.path ? .allow : .cancel)
-    case "mailto", "tel":
-      if action.navigationType == .linkActivated { UIApplication.shared.open(url) }
-      decisionHandler(.cancel)
+      decisionHandler(url.path == homeFile?.path ? .allow : .cancel, preferences)
     default:
-      decisionHandler(.cancel)
+      decisionHandler(.cancel, preferences)
     }
   }
 
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    if webView === tabs[current] { refresh() }
+  func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+               decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+    let header = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
+    let attachment = header?.lowercased().hasPrefix("attachment") == true
+    decisionHandler(response.isForMainFrame && (attachment || !response.canShowMIMEType) ? .download : .allow)
+  }
+
+  func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+    track(download)
+  }
+
+  func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+    track(download)
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    if webView === tabs[current] { refresh() }
+    guard let tab = owner(of: webView) else { return }
+    if let title = webView.title { tab.title = title }
     if let url = webView.url, isWeb(url) { remember("history", url.absoluteString, webView.title, max: 500) }
+    if tab.popup {
+      webView.evaluateJavaScript("!!window.opener") { [weak tab] result, _ in tab?.linked = (result as? Bool) == true }
+    }
+    refresh()
     saveSession()
   }
 
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    let failure = error as NSError
+    // Annulation volontaire, ou navigation devenue un téléchargement.
+    if failure.code == NSURLErrorCancelled || (failure.domain == "WebKitErrorDomain" && failure.code == 102) { return }
+    guard isVisible(webView) else { return }
+    let tls = failure.domain == NSURLErrorDomain && (-1206 ... -1200).contains(failure.code)
+    notice(tls ? L("insecure") : L("loadfail") + "\n" + failure.localizedDescription)
+  }
+
+  /// iOS a arrêté le processus de la page (mémoire) : sans rechargement, l'onglet reste blanc.
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard let tab = owner(of: webView) else { return }
+    tab.linked = false
+    if !isVisible(webView) {
+      tab.observations = []
+      webView.removeFromSuperview()
+      tab.web = nil
+      return
+    }
+    // Une page qui fait tomber son processus en boucle est remplacée par l'accueil.
+    if Date().timeIntervalSince(tab.crashed) < 15 {
+      loadHome(webView)
+    } else if let url = tab.url, isWeb(url) {
+      webView.load(URLRequest(url: url))
+    } else {
+      loadHome(webView)
+    }
+    tab.crashed = Date()
+  }
+
+  // MARK: fenêtres et boîtes de dialogue des sites
+
   func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-    if let url = action.request.url, isWeb(url) { newTab(url) }
-    return nil
+    if let url = action.request.url, openExternal(url, action) { return nil }
+    let child = Tab()
+    child.popup = true
+    child.linked = true
+    child.opener = owner(of: webView)
+    child.desktop = child.opener?.desktop ?? false
+    // WebKit charge lui-même l'adresse dans la vue créée avec sa configuration.
+    let web = makeWeb(child, configuration)
+    tabs.append(child)
+    show(tabs.count - 1)
+    return web
+  }
+
+  func webViewDidClose(_ webView: WKWebView) {
+    if let index = tabs.firstIndex(where: { $0.web === webView }), tabs[index].popup { closeTab(index) }
+  }
+
+  /// Vrai si la boîte a pu être affichée. Sinon l'appelant doit répondre lui-même à la page.
+  private func ask(_ webView: WKWebView, _ alert: UIAlertController) -> Bool {
+    guard isVisible(webView), presentedViewController == nil, view.window != nil else { return false }
+    present(alert, animated: true)
+    return true
+  }
+
+  func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+               initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+    let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: L("ok"), style: .default) { _ in completionHandler() })
+    if !ask(webView, alert) { completionHandler() }
+  }
+
+  func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+               initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+    let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: L("cancel"), style: .cancel) { _ in completionHandler(false) })
+    alert.addAction(UIAlertAction(title: L("ok"), style: .default) { _ in completionHandler(true) })
+    if !ask(webView, alert) { completionHandler(false) }
+  }
+
+  func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+               initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+    let alert = UIAlertController(title: frame.securityOrigin.host, message: prompt, preferredStyle: .alert)
+    alert.addTextField { $0.text = defaultText }
+    alert.addAction(UIAlertAction(title: L("cancel"), style: .cancel) { _ in completionHandler(nil) })
+    alert.addAction(UIAlertAction(title: L("ok"), style: .default) { [weak alert] _ in
+      completionHandler(alert?.textFields?.first?.text ?? "")
+    })
+    if !ask(webView, alert) { completionHandler(nil) }
+  }
+
+  private func notice(_ message: String) {
+    guard presentedViewController == nil else { return }
+    let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: L("ok"), style: .cancel))
+    present(alert, animated: true)
+  }
+
+  // MARK: téléchargements
+
+  private func track(_ download: WKDownload) {
+    download.delegate = self
+    downloads[ObjectIdentifier(download)] = (download, nil)
+  }
+
+  func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                completionHandler: @escaping (URL?) -> Void) {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+      downloads[ObjectIdentifier(download)] = nil
+      notice(L("downloadfail"))
+      return completionHandler(nil)
+    }
+    // Le nom vient du serveur : on n'en garde que le dernier élément.
+    var name = (suggestedFilename as NSString).lastPathComponent
+    if name.isEmpty || name.hasPrefix(".") || name == "/" { name = "download" }
+    let file = folder.appendingPathComponent(name)
+    downloads[ObjectIdentifier(download)] = (download, file)
+    completionHandler(file)
+  }
+
+  /// Le fichier terminé est proposé à la feuille de partage (Fichiers, Photos, autre application).
+  func downloadDidFinish(_ download: WKDownload) {
+    guard let file = downloads.removeValue(forKey: ObjectIdentifier(download))?.file else { return }
+    closeEmptyPopup(download)
+    let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    share.popoverPresentationController?.sourceView = menuButton
+    share.popoverPresentationController?.sourceRect = menuButton.bounds
+    share.completionWithItemsHandler = { _, _, _, _ in
+      try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+    (presentedViewController ?? self).present(share, animated: true)
+  }
+
+  func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+    downloads[ObjectIdentifier(download)] = nil
+    closeEmptyPopup(download)
+    notice(L("downloadfail"))
+  }
+
+  /// Onglet ouvert uniquement pour lancer un téléchargement : il n'affichera jamais rien.
+  private func closeEmptyPopup(_ download: WKDownload) {
+    guard let web = download.webView, web.backForwardList.currentItem == nil,
+          let index = tabs.firstIndex(where: { $0.web === web }), tabs[index].popup else { return }
+    closeTab(index)
   }
 
   @objc private func goBack() {
@@ -245,9 +575,13 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
 
   @objc private func showTabs() {
     let list = sheet(L("tabs"), anchor: tabButton)
-    for (i, web) in tabs.enumerated() {
-      let title = (web.title?.isEmpty == false) ? web.title! : L("newtab")
-      add(list, (i == current ? "\u{25C6} " : "") + title) { self.show(i) }
+    for (i, tab) in tabs.enumerated() {
+      let address = tab.url.map { isWeb($0) ? $0.absoluteString : "" } ?? ""
+      let title = !tab.title.isEmpty ? tab.title : (address.isEmpty ? L("newtab") : address)
+      // L'onglet peut avoir été fermé par sa page pendant que la liste était ouverte.
+      add(list, (i == current ? "\u{25C6} " : "") + title) {
+        if let index = self.tabs.firstIndex(where: { $0 === tab }) { self.show(index) }
+      }
     }
     add(list, "+ " + L("newtab")) { self.newTab(nil) }
     list.addAction(UIAlertAction(title: L("close"), style: .destructive) { _ in self.closeTab(self.current) })
@@ -257,6 +591,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
   @objc private func showMenu() {
     let menu = sheet(nil, anchor: menuButton)
     let web = visible
+    let tab = tabs[current]
     add(menu, L("newtab")) { self.newTab(nil) }
     add(menu, L("reload")) { web.reload() }
     add(menu, L("forward")) { web.goForward() }
@@ -265,14 +600,14 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
       add(menu, L("share")) {
         let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         share.popoverPresentationController?.sourceView = self.menuButton
+        share.popoverPresentationController?.sourceRect = self.menuButton.bounds
         self.present(share, animated: true)
       }
     }
     add(menu, L("bookmarks")) { self.showList("bookmarks") }
     add(menu, L("history")) { self.showList("history") }
     add(menu, L("desktop")) {
-      let prefs = web.configuration.defaultWebpagePreferences!
-      prefs.preferredContentMode = prefs.preferredContentMode == .desktop ? .recommended : .desktop
+      tab.desktop.toggle()
       web.reload()
     }
     add(menu, L("engine")) { self.chooseEngine() }
@@ -297,6 +632,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     let ask = sheet(L("clear"), anchor: menuButton)
     ask.addAction(UIAlertAction(title: L("remove"), style: .destructive) { _ in
       self.store.removeObject(forKey: "history")
+      self.tabs.forEach { $0.state = nil }
       WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
                                               modifiedSince: .distantPast) {}
     })

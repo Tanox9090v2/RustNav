@@ -127,7 +127,8 @@ pub fn parse_crx(data: &[u8]) -> Result<(&[u8], Option<Vec<u8>>), String> {
       let klen = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
       let slen = u32::from_le_bytes(data[12..16].try_into().unwrap()) as usize;
       let key = data.get(16..16 + klen).map(|k| k.to_vec());
-      Ok((&data[16 + klen + slen..], key))
+      let zip = data.get(16usize.saturating_add(klen).saturating_add(slen)..).ok_or("CRX tronqué")?;
+      Ok((zip, key))
     }
     _ => Err(format!("Version CRX {} non supportée", version)),
   }

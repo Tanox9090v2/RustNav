@@ -62,9 +62,14 @@ fn load<T: for<'de> Deserialize<'de> + Default>(name: &str) -> T {
   } else {
     String::from_utf8(raw).ok() // ancien format en clair, chiffré à la prochaine écriture
   };
-  text
-    .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
-    .unwrap_or_default()
+  match text.and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()) {
+    Some(v) => v,
+    None => {
+      // Fichier abîmé : conservé à côté plutôt qu'écrasé par les valeurs par défaut.
+      let _ = fs::rename(&path, path.with_extension(format!("illisible-{}", now_ms())));
+      T::default()
+    }
+  }
 }
 
 fn save<T: Serialize>(name: &str, v: &T) {
@@ -78,7 +83,12 @@ fn save<T: Serialize>(name: &str, v: &T) {
     } else {
       s.into_bytes()
     };
-    if fs::write(&tmp, bytes).is_ok() {
+    // Vidé sur le disque avant le renommage : pas de fichier vide après une coupure.
+    let written = fs::File::create(&tmp).and_then(|mut f| {
+      std::io::Write::write_all(&mut f, &bytes)?;
+      f.sync_all()
+    });
+    if written.is_ok() {
       let _ = fs::rename(&tmp, &path);
     }
   }
@@ -269,6 +279,8 @@ pub struct Settings {
   pub toolbar_hidden: Vec<String>,
   /// Mode développeur : donne accès au journal de diagnostic.
   pub developer_mode: bool,
+  /// Économiseur de mémoire des onglets : off | balanced | max.
+  pub memory_saver: String,
   pub pinned_extensions: Vec<String>,
   pub auto_update: bool,
   /// Personnalisation libre du nouvel onglet (gérée par ui/newtab.html).
@@ -304,6 +316,7 @@ impl Default for Settings {
       translate_lang: "fr".into(),
       toolbar_hidden: vec![],
       developer_mode: false,
+      memory_saver: "balanced".into(),
       pinned_extensions: vec![],
       auto_update: true,
       ntp: serde_json::json!({}),
@@ -337,6 +350,9 @@ impl Settings {
       self.glass.tint = tint;
     }
     self.translate_lang = crate::translate::lang(&self.translate_lang);
+    if !crate::memory::MODES.contains(&self.memory_saver.as_str()) {
+      self.memory_saver = "balanced".into();
+    }
     let mut seen = std::collections::HashSet::new();
     self.toolbar_hidden.retain(|x| TOOLBAR_IDS.contains(&x.as_str()) && seen.insert(x.clone()));
     // Ancien moteur « custom » : moteur personnalisé.
@@ -550,14 +566,15 @@ impl Bookmarks {
     remove_id(&mut self.bar, id).or_else(|| remove_id(&mut self.other, id))
   }
   pub fn update(&mut self, id: u64, title: &str, url: Option<String>) {
+    let url = url.filter(|u| !u.trim().is_empty());
     if let Some(b) = find_mut(&mut self.bar, id) {
       b.title = title.into();
-      if b.url.is_some() {
+      if b.url.is_some() && url.is_some() {
         b.url = url;
       }
     } else if let Some(b) = find_mut(&mut self.other, id) {
       b.title = title.into();
-      if b.url.is_some() {
+      if b.url.is_some() && url.is_some() {
         b.url = url;
       }
     }

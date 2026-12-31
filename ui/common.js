@@ -301,8 +301,8 @@ window.rn = window.rn || {};
   };
 
   document.addEventListener('keydown', (e) => {
-    const k = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '') + (e.key.length === 1 ? e.key.toUpperCase() : e.key);
-    const keys = ['Ctrl+T','Ctrl+W','Ctrl+Shift+T','Ctrl+Tab','Ctrl+Shift+Tab','Ctrl+L','F6','Ctrl+D','Ctrl+H','Ctrl+J','Ctrl+Shift+B','Ctrl+Shift+N','Ctrl+N','Alt+ArrowLeft','Alt+ArrowRight','F11','Ctrl+Shift+A','Ctrl+E','Ctrl+Shift+O','Ctrl+Shift+Delete','Alt+Home','Ctrl+PageDown','Ctrl+PageUp','Ctrl+1','Ctrl+2','Ctrl+3','Ctrl+4','Ctrl+5','Ctrl+6','Ctrl+7','Ctrl+8','Ctrl+9'];
+    const k = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '') + (e.ctrlKey && /^Digit[1-9]$/.test(e.code) ? e.code.slice(5) : e.key.length === 1 ? e.key.toUpperCase() : e.key);
+    const keys = ['Ctrl+T','Ctrl+W','Ctrl+Shift+T','Ctrl+Tab','Ctrl+Shift+Tab','Ctrl+L','Alt+D','F6','Ctrl+D','Ctrl+H','Ctrl+J','Ctrl+Shift+B','Ctrl+Shift+N','Ctrl+N','Alt+ArrowLeft','Alt+ArrowRight','F11','Ctrl+Shift+A','Ctrl+E','Ctrl+Shift+O','Ctrl+Shift+Delete','Alt+Home','Ctrl+PageDown','Ctrl+PageUp','Ctrl+1','Ctrl+2','Ctrl+3','Ctrl+4','Ctrl+5','Ctrl+6','Ctrl+7','Ctrl+8','Ctrl+9'];
     if (rn.noShortcuts && rn.noShortcuts(e, k)) return;
     if (keys.includes(k)) { e.preventDefault(); rn.post({ cmd: 'key', k }); }
   }, true);

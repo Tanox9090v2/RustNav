@@ -36,6 +36,9 @@ document.documentElement.lang = lang;
 q.placeholder = T[lang];
 q.name = 'q';
 f.action = engines[P.get('engine')] || engines.duckduckgo;
+q.required = true;
+// Un changement de moteur ou de langue ne modifie que le fragment : il faut recharger pour l'appliquer.
+addEventListener('hashchange', function(){ location.reload(); });
 function tick(){
   var d = new Date(), z = 'Europe/Paris';
   document.getElementById('clock').textContent = d.toLocaleTimeString('fr-FR', {timeZone:z, hour:'2-digit', minute:'2-digit'});

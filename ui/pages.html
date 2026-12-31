@@ -836,6 +836,9 @@ async function pageSettings() {
   const dl = el('<div class="card"><div class="row"><div class="l">Dossier de téléchargement</div><input type="text" id="dld" placeholder="Téléchargements (par défaut)"></div></div>');
   main.appendChild(dl);
   $('#dld', dl).value = s.downloads_dir; $('#dld', dl).onchange = (e) => saveSettings({ downloads_dir: e.target.value.trim() });
+  const ms = el('<div class="card"><div class="row"><div class="l">Économiseur de mémoire<small>Met en veille les onglets non utilisés.</small>' + more('Après quelques minutes, un onglet masqué est suspendu, puis déchargé et rechargé au clic (l\'historique Précédent de cet onglet est alors perdu). Les onglets qui jouent du son ou contiennent une saisie restent actifs. Windows uniquement.') + '</div><select id="memsv"><option value="off">Désactivé</option><option value="balanced">Équilibré</option><option value="max">Maximal</option></select></div></div>');
+  main.appendChild(ms);
+  $('#memsv', ms).value = s.memory_saver; $('#memsv', ms).onchange = (e) => saveSettings({ memory_saver: e.target.value });
 
   // -- Mises à jour
   main.appendChild(el('<h2 class="sub-h">Mises à jour</h2>'));

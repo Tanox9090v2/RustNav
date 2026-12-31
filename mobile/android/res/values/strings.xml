@@ -23,4 +23,14 @@
   <string name="local">Local browser: no account, no cloud.</string>
   <string name="menu">Menu</string>
   <string name="back">Back</string>
+  <string name="allow">Allow</string>
+  <string name="block">Block</string>
+  <string name="camera">This site wants to use your camera.</string>
+  <string name="microphone">This site wants to use your microphone.</string>
+  <string name="location">This site wants to know your location.</string>
+  <string name="insecure">Insecure connection blocked (invalid certificate).</string>
+  <string name="loadfail">Unable to load this page.</string>
+  <string name="downloadfail">Download failed</string>
+  <string name="saved">Saved to downloads</string>
+  <string name="ok">OK</string>
 </resources>

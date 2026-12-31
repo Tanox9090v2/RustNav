@@ -216,7 +216,7 @@ function renderTabs() {
     el.title = (t.title || '') + (t.frozen ? ' [Gelé — RAM libérée]' : '') + (t.url ? '\n' + t.url : '');
     el.draggable = true;
     el.innerHTML = (t.loading ? '<div class="spin"></div>' : '') + (t.frozen ? '<span class="fz" title="Gelé (cliquez pour dégeler)">' + rn.icon('snowflake', 12) + '</span>' : '') + '<div class="ttl"></div><div class="x" title="Fermer (Ctrl+W)">' + rn.icon('x', 14) + '</div>';
-    if (!t.loading) el.insertBefore(favEl(t.url, t.icon, 'fav'), el.firstChild);
+    if (!t.loading && !t.private) el.insertBefore(favEl(t.url, t.icon, 'fav'), el.firstChild);
     const ttl = el.querySelector('.ttl');
     if (t.private) ttl.innerHTML = '<span class="pv">' + rn.icon('incognito', 14) + '</span>';
     ttl.appendChild(document.createTextNode(t.title || t.url || 'Nouvel onglet'));

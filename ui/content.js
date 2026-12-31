@@ -5,20 +5,28 @@ function rnSetHTML(el, html) { try { el.innerHTML = rnTT ? rnTT.createHTML(html)
   if (window.__rn) return;
   const TOKEN = '__RN_TOKEN__';
   const ipcPost = window.ipc && window.ipc.postMessage ? window.ipc.postMessage.bind(window.ipc) : null;
-  const post = (o) => { try { o.token = TOKEN; (ipcPost || window.ipc.postMessage.bind(window.ipc))(JSON.stringify(o)); } catch (e) {} };
+  // Fonctions capturées avant les scripts de la page : elle ne peut pas lire le jeton en les remplaçant.
+  const stringify = JSON.stringify, assign = Object.assign, create = Object.create;
+  const post = (o) => { try { const msg = assign(create(null), o); msg.token = TOKEN; (ipcPost || window.ipc.postMessage.bind(window.ipc))(stringify(msg)); } catch (e) {} };
   const INTERNAL = location.host === 'rnav.localhost' || location.protocol === 'rnav:';
 
   // ---------------------------------------------------------------- Raccourcis clavier globaux
   const KEYS = new Set(['Ctrl+T','Ctrl+W','Ctrl+Shift+T','Ctrl+Tab','Ctrl+Shift+Tab','Ctrl+L','Alt+D','F6','Ctrl+D','Ctrl+H','Ctrl+J','Ctrl+Shift+B','Ctrl+Shift+N','Ctrl+N','Alt+ArrowLeft','Alt+ArrowRight','F11','Ctrl+Shift+A','Ctrl+E','Ctrl+Shift+O','Ctrl+Shift+Delete','Alt+Home','Ctrl+PageDown','Ctrl+PageUp','Ctrl+1','Ctrl+2','Ctrl+3','Ctrl+4','Ctrl+5','Ctrl+6','Ctrl+7','Ctrl+8','Ctrl+9','BrowserBack','BrowserForward']);
   if (!INTERNAL) {
     window.addEventListener('keydown', (e) => {
-      const k = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '') + (e.key && e.key.length === 1 ? e.key.toUpperCase() : e.key);
+      if (!e.isTrusted) return;
+      const k = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '') + (e.ctrlKey && /^Digit[1-9]$/.test(e.code) ? e.code.slice(5) : e.key && e.key.length === 1 ? e.key.toUpperCase() : e.key);
       if (KEYS.has(k)) { e.preventDefault(); e.stopPropagation(); post({ cmd: 'key', k }); }
     }, true);
   }
   window.addEventListener('mousedown', () => post({ cmd: 'mousedown' }), true);
+  // Économiseur de mémoire : une saisie ou des notifications autorisées empêchent la mise en veille.
+  let kept = false;
+  const keep = () => { if (!kept) { kept = true; post({ cmd: 'keep' }); } };
+  window.addEventListener('input', keep, true);
+  if (!INTERNAL && window.Notification && Notification.permission === 'granted') keep();
   // En jeu (curseur capturé ou plein écran), les boutons latéraux appartiennent à la page.
-  window.addEventListener('mouseup', (e) => { if (document.pointerLockElement || document.fullscreenElement) return; if (e.button === 3) post({ cmd: 'key', k: 'BrowserBack' }); if (e.button === 4) post({ cmd: 'key', k: 'BrowserForward' }); }, true);
+  window.addEventListener('mouseup', (e) => { if (!e.isTrusted || document.pointerLockElement || document.fullscreenElement) return; if (e.button === 3) post({ cmd: 'key', k: 'BrowserBack' }); if (e.button === 4) post({ cmd: 'key', k: 'BrowserForward' }); }, true);
 
   // ---------------------------------------------------------------- URL (SPA) et favicon
   let lastUrl = location.href;
@@ -134,7 +142,11 @@ function rnSetHTML(el, html) { try { el.innerHTML = rnTT ? rnTT.createHTML(html)
     document.documentElement.appendChild(host);
     dropdown = host;
   }
+  // focus() appelé par un script ne suffit pas : clic ou frappe réels requis.
+  const activation = navigator.userActivation;
+  const isActive = activation && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(activation), 'isActive').get.bind(activation);
   document.addEventListener('focusin', (e) => {
+    if (isActive && !isActive()) return;
     const f = e.target;
     if (INTERNAL || !(f instanceof HTMLInputElement)) return;
     const isPw = f.type === 'password';

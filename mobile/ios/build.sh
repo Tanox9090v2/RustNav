@@ -38,6 +38,10 @@ cat > "$APP/Info.plist" <<PLIST
   <key>MinimumOSVersion</key><string>15.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <key>NSCameraUsageDescription</key><string>A website or a file upload needs the camera, with your permission.</string>
+  <key>NSMicrophoneUsageDescription</key><string>A website or a video recording needs the microphone, with your permission.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>A website asks for your location, with your permission.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>Save images and videos you choose to your library.</string>
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>

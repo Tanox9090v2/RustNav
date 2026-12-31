@@ -7,7 +7,9 @@ mod ai;
 mod crx;
 mod favicon;
 mod import;
+mod instance;
 mod journal;
+mod memory;
 mod secure;
 mod store;
 mod translate;
@@ -75,8 +77,10 @@ enum UserEvent {
   Ipc { src: Src, uri: String, body: String },
   PageLoad { tab: u32, started: bool, url: String },
   Title { tab: u32, title: String },
-  NewWindow { url: String },
-  DownloadStart { url: String, path: PathBuf },
+  NewWindow { tab: u32, url: String },
+  /// Adresses transmises par un second lancement.
+  OpenUrls(Vec<String>),
+  DownloadStart { tab: u32, url: String, path: PathBuf },
   DownloadDone { url: String, path: Option<PathBuf>, ok: bool },
   LiveFrame(Vec<u8>),
   SnapDom { dom: String, then: Then, mark: bool },
@@ -111,6 +115,44 @@ enum UserEvent {
 
 }
 
+#[cfg(windows)]
+fn playing_audio(wv: &WebView) -> bool {
+  win::playing_audio(wv)
+}
+#[cfg(not(windows))]
+fn playing_audio(_: &WebView) -> bool {
+  false
+}
+
+fn apply_level(wv: &WebView, level: memory::Level) {
+  #[cfg(windows)]
+  {
+    if level >= memory::Level::Low {
+      win::set_memory_low(wv, true);
+    }
+    if level >= memory::Level::Suspended {
+      win::suspend(wv);
+    }
+  }
+  #[cfg(not(windows))]
+  let _ = (wv, level);
+}
+
+/// Ramène une WebView à son fonctionnement normal.
+fn wake(wv: &WebView, level: &mut memory::Level) {
+  if *level == memory::Level::Normal {
+    return;
+  }
+  #[cfg(windows)]
+  {
+    win::resume(wv);
+    win::set_memory_low(wv, false);
+  }
+  #[cfg(not(windows))]
+  let _ = wv;
+  *level = memory::Level::Normal;
+}
+
 struct Tab {
   id: u32,
   wv: Option<WebView>,
@@ -122,6 +164,11 @@ struct Tab {
   token: String,
   group_id: Option<String>,
   frozen: bool,
+  /// Économiseur de mémoire : depuis quand l'onglet est masqué, et palier appliqué.
+  hidden_since: Option<Instant>,
+  mem: memory::Level,
+  /// Saisie en cours ou notifications autorisées : ne pas suspendre.
+  keep: bool,
 }
 
 fn random_token() -> String {
@@ -161,6 +208,7 @@ struct App {
   sessions: Sessions,
   crash_restore: Option<store::SessionSnapshot>,
   session_dirty: bool,
+  last_mem_tick: Instant,
   last_session_save: Instant,
   last_auto_point: Instant,
   pending_pw: Option<(String, String, String)>,
@@ -243,7 +291,12 @@ fn resolve_input(text: &str, s: &Settings) -> String {
     }
   }
   let lower = t.to_lowercase();
-  if ["http://", "https://", "file://", "about:", "data:", "chrome-extension://", "view-source:", "javascript:"]
+  // Chemin Windows collé tel quel.
+  let b = t.as_bytes();
+  if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
+    return format!("file:///{}", t.replace('\\', "/"));
+  }
+  if ["mailto:", "tel:", "http://", "https://", "file://", "about:", "data:", "chrome-extension://", "view-source:", "javascript:"]
     .iter()
     .any(|p| lower.starts_with(p))
   {
@@ -260,8 +313,22 @@ fn resolve_input(text: &str, s: &Settings) -> String {
   }
   let host = t.split('/').next().unwrap_or("");
   if !t.contains(' ') {
-    if host.starts_with("localhost") || host.starts_with("127.0.0.1") || host.starts_with("192.168.") {
+    let (name, port) = match host.rsplit_once(':') {
+      Some((n, p)) if p.parse::<u16>().is_ok() => (n, true),
+      _ => (host, false),
+    };
+    if let Ok(ip) = name.parse::<std::net::Ipv4Addr>() {
+      // Réseau local en HTTP, adresses publiques en HTTPS.
+      let scheme = if ip.is_private() || ip.is_loopback() || ip.is_link_local() { "http" } else { "https" };
+      if name.matches('.').count() == 3 {
+        return format!("{}://{}", scheme, t);
+      }
+    }
+    if name == "localhost" {
       return format!("http://{}", t);
+    }
+    if port && name.contains('.') {
+      return format!("https://{}", t);
     }
     let tld_ok = host.rsplit('.').next().map(|x| x.len() >= 2 && x.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or(false);
     if host.contains('.') && tld_ok && !host.starts_with('.') {
@@ -423,9 +490,11 @@ impl App {
     let _ = self.chrome.set_bounds(Self::rect(f, 0.0, w - 2.0 * f, ch.max(1.0)));
     let _ = self.chrome.zoom(1.0);
     let (cx, cy, cw, chh) = self.content_rect();
-    for t in &self.tabs {
+    for t in &mut self.tabs {
       if let Some(wv) = &t.wv {
         if t.id == self.active {
+          wake(wv, &mut t.mem);
+          t.hidden_since = None;
           let _ = wv.set_bounds(Self::rect(cx, cy, cw, chh));
           let _ = wv.set_visible(true);
         } else {
@@ -615,7 +684,7 @@ impl App {
         if features.size.is_some() && !url.is_empty() {
           return NewWindowResponse::Allow;
         }
-        let _ = p3.send_event(UserEvent::NewWindow { url });
+        let _ = p3.send_event(UserEvent::NewWindow { tab: id, url });
         NewWindowResponse::Deny
       })
       .with_download_started_handler(move |url, path| {
@@ -627,7 +696,7 @@ impl App {
           .filter(|n| !n.is_empty())
           .unwrap_or_else(|| url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("fichier").to_string());
         *path = store::unique_path(&dir, &name);
-        let _ = p4.send_event(UserEvent::DownloadStart { url, path: path.clone() });
+        let _ = p4.send_event(UserEvent::DownloadStart { tab: id, url, path: path.clone() });
         true
       })
       .with_download_completed_handler(move |url, path, ok| {
@@ -676,6 +745,9 @@ impl App {
         token,
         group_id: None,
         frozen: false,
+        hidden_since: None,
+        mem: memory::Level::Normal,
+        keep: false,
       },
     );
     self.session_dirty = true;
@@ -705,6 +777,9 @@ impl App {
       token,
       group_id,
       frozen: true,
+      hidden_since: None,
+      mem: memory::Level::Normal,
+      keep: false,
     });
     self.session_dirty = true;
     id
@@ -727,12 +802,70 @@ impl App {
     }
     if let Some(t) = self.tab_mut(id) {
       t.wv = None;
+      t.hidden_since = None;
+      t.mem = memory::Level::Normal;
+      t.keep = false;
       t.frozen = true;
       t.loading = false;
       self.session_dirty = true;
       return true;
     }
     false
+  }
+
+  /// Économiseur de mémoire : appelé régulièrement, agit sur les seuls onglets masqués.
+  fn memory_tick(&mut self) {
+    if self.last_mem_tick.elapsed() < Duration::from_secs(5) {
+      return;
+    }
+    self.last_mem_tick = Instant::now();
+    // Sans détection du son (Linux, macOS), rien d'automatique : le gel reste manuel.
+    if !cfg!(windows) {
+      return;
+    }
+    let mode = self.settings.memory_saver.clone();
+    let downloading = self.downloads.items.iter().any(|d| d.state == "progress" && store::now_ms().saturating_sub(d.ts) < 6 * 3600 * 1000);
+    let active = self.active;
+    let mut discard = vec![];
+    for t in &mut self.tabs {
+      let Some(wv) = &t.wv else { continue };
+      if t.id == active {
+        continue;
+      }
+      if t.loading || playing_audio(wv) {
+        wake(wv, &mut t.mem);
+        t.hidden_since = None;
+        continue;
+      }
+      let since = *t.hidden_since.get_or_insert_with(Instant::now);
+      #[allow(unused_mut)]
+      let mut hidden = since.elapsed();
+      // Builds de développement : temps accéléré pour les essais.
+      #[cfg(debug_assertions)]
+      if let Some(n) = std::env::var("RUSTNAV_MEM_SPEEDUP").ok().and_then(|v| v.parse::<u32>().ok()) {
+        hidden *= n;
+      }
+      let mut level = memory::level(&mode, hidden, t.keep, t.private);
+      // Détruire l'onglet à l'origine d'un téléchargement pourrait l'interrompre.
+      if downloading {
+        level = level.min(memory::Level::Low);
+      }
+      if level == memory::Level::Discard {
+        discard.push(t.id);
+      } else if level != t.mem {
+        if level < t.mem {
+          wake(wv, &mut t.mem);
+        }
+        apply_level(wv, level);
+        t.mem = level;
+      }
+    }
+    if !discard.is_empty() {
+      for id in discard {
+        self.freeze_tab(id);
+      }
+      self.push_state();
+    }
   }
 
   /// Dégèle un onglet en recréant sa WebView sur son URL enregistrée.
@@ -775,6 +908,11 @@ impl App {
           self.tab_groups.save();
         }
       }
+    }
+    if self.html_fullscreen && id != self.active {
+      self.eval_active("document.exitFullscreen && document.exitFullscreen()");
+      self.html_fullscreen = false;
+      self.window.set_fullscreen(if self.fullscreen { Some(Fullscreen::Borderless(None)) } else { None });
     }
     self.active = id;
     self.unfreeze_tab(id);
@@ -931,20 +1069,28 @@ impl App {
   fn restore_snapshot_tabs(&mut self, snap: &store::SessionSnapshot, freeze_inactive: bool) {
     let mut first_id = None;
     let mut target_active = None;
+    // Onglets déjà ouverts : chacun ne masque qu'un seul onglet identique de la sauvegarde.
+    let mut open: Vec<(String, Option<String>)> = self.tabs.iter().map(|t| (t.url.clone(), t.group_id.clone())).collect();
     for (idx, st) in snap.tabs.iter().enumerate() {
       if st.url.is_empty() {
         continue;
       }
-      // Évite les doublons exacts déjà ouverts dans le même groupe
-      if self.tabs.iter().any(|t| t.url == st.url && t.group_id == st.group_id) {
+      let group_id = st.group_id.clone().filter(|g| self.tab_groups.groups.iter().any(|x| &x.id == g));
+      if let Some(p) = open.iter().position(|(u, g)| u == &st.url && g == &group_id) {
+        open.swap_remove(p);
         continue;
       }
       let id = if freeze_inactive && idx != snap.active_index {
-        self.new_frozen_tab(&st.url, &st.title, "", st.group_id.clone())
+        self.new_frozen_tab(&st.url, &st.title, "", group_id)
       } else {
         let tid = self.new_tab(&st.url, false, false);
+        // En fin de barre, dans l'ordre de la sauvegarde.
+        if let Some(pos) = self.tabs.iter().position(|t| t.id == tid) {
+          let t = self.tabs.remove(pos);
+          self.tabs.push(t);
+        }
         if let Some(t) = self.tab_mut(tid) {
-          t.group_id = st.group_id.clone();
+          t.group_id = group_id;
           if !st.title.is_empty() {
             t.title = st.title.clone();
           }
@@ -1786,8 +1932,25 @@ impl App {
     // ---- Commandes autorisées pour toutes les pages web
     match cmd.as_str() {
       "key" => {
+        // Une page ne peut piloter le navigateur que si elle est active et passe par notre script.
+        let allowed = match src {
+          Src::Tab(id) => id == self.active && self.token_ok(src, &m),
+          Src::Popup => is_internal(&uri),
+          _ => true,
+        };
+        if !allowed {
+          return;
+        }
         let k = m["k"].as_str().unwrap_or("").to_string();
         self.shortcut(&k);
+        return;
+      }
+      "keep" => {
+        if let Src::Tab(id) = src {
+          if let Some(t) = self.tab_mut(id) {
+            t.keep = true;
+          }
+        }
         return;
       }
       "mousedown" => {
@@ -1804,7 +1967,8 @@ impl App {
         if let Src::Tab(id) = src {
           let url = m["url"].as_str().unwrap_or("").to_string();
           if let Some(t) = self.tab_mut(id) {
-            if !url.is_empty() && !url.starts_with("about:") {
+            // Même origine que la page émettrice : pas d'usurpation de la barre d'adresse.
+            if !url.is_empty() && !url.starts_with("about:") && store::origin_of(&url) == store::origin_of(&uri) {
               t.url = url;
             }
           }
@@ -2005,8 +2169,8 @@ impl App {
       }
       "duplicate_tab" => {
         let id = m["id"].as_u64().map(|x| x as u32).unwrap_or(self.active);
-        if let Some(u) = self.tab(id).map(|t| t.url.clone()) {
-          self.new_tab(&u, false, true);
+        if let Some((u, private)) = self.tab(id).map(|t| (t.url.clone(), t.private)) {
+          self.new_tab(&u, private, true);
         }
       }
       "close_others" => {
@@ -2127,6 +2291,14 @@ impl App {
             .filter(|t| t.group_id.as_deref() == Some(id.as_str()))
             .map(|t| t.id)
             .collect();
+          if ids.contains(&self.active) {
+            match self.tabs.iter().find(|t| !ids.contains(&t.id)).map(|t| t.id) {
+              Some(other) => self.activate(other),
+              None => {
+                self.new_tab("", false, true);
+              }
+            }
+          }
           for tid in ids {
             let _ = self.freeze_tab(tid);
           }
@@ -2548,6 +2720,12 @@ impl App {
           journal::clear();
           self.history.entries.clear();
           self.history.save();
+          // Les points de restauration automatiques contiennent aussi des adresses (les manuels restent).
+          self.sessions.history.retain(|s| !["auto", "exit", "crash"].contains(&s.reason.as_str()));
+          self.sessions.last_session = None;
+          self.sessions.save();
+          self.settings.restore_tabs.clear();
+          self.settings.save();
           self.closed.clear();
           favicon::clear();
         }
@@ -2555,9 +2733,17 @@ impl App {
           self.downloads.items.clear();
           self.downloads.save();
         }
-        if what.iter().any(|w| w == "cookies" || w == "cache") {
+        let cookies = what.iter().any(|w| w == "cookies");
+        let cache = what.iter().any(|w| w == "cache");
+        if cookies || cache {
           if let Some(wv) = self.active_tab().and_then(|t| t.wv.as_ref()) {
-            let _ = wv.clear_all_browsing_data();
+            #[cfg(windows)]
+            win::clear_browsing(wv, cookies, cache);
+            // Ailleurs le moteur efface tout : seulement si la déconnexion est demandée.
+            #[cfg(not(windows))]
+            if cookies {
+              let _ = wv.clear_all_browsing_data();
+            }
           }
         }
         reply(self, json!(true));
@@ -3051,6 +3237,7 @@ impl App {
   }
 
   fn save_all(&mut self) {
+    instance::release(&store::data_dir());
     self.sync_groups_from_tabs();
     let (stabs, active_idx) = self.build_session_tabs();
     let has_real = stabs.iter().any(|t| !is_internal(&t.url) || t.group_id.is_some());
@@ -3265,6 +3452,10 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()>
 }
 
 fn main() {
+  let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
+  if instance::forward(&store::data_dir(), &args) {
+    return;
+  }
   let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
   let proxy = event_loop.create_proxy();
   store::seal_plain_files();
@@ -3299,7 +3490,7 @@ fn main() {
       let real_count = last.tabs.iter().filter(|t| !is_internal(&t.url)).count();
       if real_count > 0 {
         sessions.record_snapshot("Fermeture brusque", "crash", last.tabs.clone(), last.active_index);
-        if settings.startup != "restore" { Some(last) } else { None }
+        Some(last)
       } else {
         None
       }
@@ -3309,6 +3500,8 @@ fn main() {
   } else {
     None
   };
+  // Après un plantage : restauration directe si demandée, bannière sinon.
+  let (resume, crash_restore) = if settings.startup == "restore" { (crash_restore, None) } else { (None, crash_restore) };
   sessions.clean_exit = false;
   sessions.save();
   let tab_groups = TabGroups::load();
@@ -3337,6 +3530,7 @@ fn main() {
     sessions,
     crash_restore,
     session_dirty: false,
+    last_mem_tick: Instant::now(),
     last_session_save: Instant::now(),
     last_auto_point: Instant::now(),
     settings,
@@ -3390,12 +3584,22 @@ fn main() {
     }
   }
 
+  let p = app.proxy.clone();
+  let _ = std::fs::create_dir_all(store::data_dir());
+  instance::listen(&store::data_dir(), random_token(), move |urls| {
+    let _ = p.send_event(UserEvent::OpenUrls(urls));
+  });
+
   // Onglets de départ : URL en argument, session précédente ou nouvel onglet.
-  let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
   if !args.is_empty() {
     for a in &args {
       let u = resolve_input(a, &app.settings);
       app.new_tab(&u, false, true);
+    }
+  } else if let Some(snap) = resume {
+    app.restore_snapshot_tabs(&snap, true);
+    if app.tabs.is_empty() {
+      app.new_tab("", false, true);
     }
   } else if app.settings.startup == "restore" && !app.settings.restore_tabs.is_empty() {
     for (i, u) in app.settings.restore_tabs.clone().into_iter().enumerate() {
@@ -3433,27 +3637,30 @@ fn main() {
       ControlFlow::WaitUntil(Instant::now() + Duration::from_secs(5))
     };
 
+    app.memory_tick();
+    // Contrôlé à chaque événement : une page bavarde repoussait sans cesse la minuterie.
+    if app.history_dirty && app.last_save.elapsed() > Duration::from_secs(8) {
+      app.history.save();
+      app.history_dirty = false;
+      app.last_save = Instant::now();
+    }
+    if app.session_dirty && app.last_session_save.elapsed() > Duration::from_secs(5) {
+      app.update_last_session();
+    }
+    if app.last_auto_point.elapsed() > Duration::from_secs(900) {
+      let (stabs, active_idx) = app.build_session_tabs();
+      if stabs.iter().any(|t| !is_internal(&t.url)) {
+        app.sessions.record_snapshot("Point automatique", "auto", stabs, active_idx);
+        app.sessions.save();
+      }
+      app.last_auto_point = Instant::now();
+    }
+
     match event {
       Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
         if live_on && Instant::now() >= app.next_live {
           app.next_live = Instant::now() + Duration::from_millis(1000 / fps);
           app.live_tick();
-        }
-        if app.history_dirty && app.last_save.elapsed() > Duration::from_secs(8) {
-          app.history.save();
-          app.history_dirty = false;
-          app.last_save = Instant::now();
-        }
-        if app.session_dirty && app.last_session_save.elapsed() > Duration::from_secs(5) {
-          app.update_last_session();
-        }
-        if app.last_auto_point.elapsed() > Duration::from_secs(900) {
-          let (stabs, active_idx) = app.build_session_tabs();
-          if stabs.iter().any(|t| !is_internal(&t.url)) {
-            app.sessions.record_snapshot("Point automatique", "auto", stabs, active_idx);
-            app.sessions.save();
-          }
-          app.last_auto_point = Instant::now();
         }
       }
       Event::WindowEvent { event, .. } => match event {
@@ -3521,6 +3728,9 @@ fn main() {
               journal::log("navigation", &journal::clean_url(&url));
             }
             t.loading = started;
+            if started {
+              t.keep = false;
+            }
             grouped = t.group_id.is_some();
             if !url.is_empty() {
               if started && store::origin_of(&url) != store::origin_of(&t.url) {
@@ -3562,10 +3772,24 @@ fn main() {
           }
           app.push_state();
         }
-        UserEvent::NewWindow { url } => {
-          app.new_tab(&url, false, true);
+        UserEvent::OpenUrls(urls) => {
+          app.window.set_minimized(false);
+          app.window.set_focus();
+          for u in urls {
+            let u = resolve_input(&u, &app.settings);
+            app.new_tab(&u, false, true);
+          }
         }
-        UserEvent::DownloadStart { url, path } => app.on_download_start(url, path),
+        UserEvent::NewWindow { tab, url } => {
+          app.new_tab(&url, app.tab(tab).map(|t| t.private).unwrap_or(false), true);
+        }
+        UserEvent::DownloadStart { tab, url, path } => {
+          if app.tab(tab).map(|t| t.private).unwrap_or(false) {
+            app.toast(&format!("Téléchargement : {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+          } else {
+            app.on_download_start(url, path);
+          }
+        }
         UserEvent::DownloadDone { url, path, ok } => app.on_download_done(url, path, ok),
         UserEvent::LiveFrame(bytes) => {
           app.capture_busy = false;
