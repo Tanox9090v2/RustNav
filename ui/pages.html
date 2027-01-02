@@ -48,6 +48,11 @@ h2{font-size:15px;font-weight:500;margin:26px 0 10px;color:var(--text);display:f
 .ext .t{flex:1}
 .ext .t b{font-size:14px}
 .ext .t p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.ext .acts{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.ext .acts .on svg{fill:currentColor}
+.devsw{margin-left:auto;display:flex;align-items:center;gap:8px}
+.item progress{width:100%;height:6px;margin-top:6px;accent-color:var(--accent)}
+.item .dli{color:var(--muted);font-size:12px;display:flex;gap:10px;flex-wrap:wrap}
 .empty{padding:30px;text-align:center;color:var(--muted)}
 .pw{font-family:Consolas,monospace}
 .tree .item{padding-left:calc(20px + var(--d,0) * 22px)}
@@ -851,7 +856,7 @@ async function pageSettings() {
   // -- Confidentialité
   main.appendChild(el('<h2 id="privacy">' + I('shield', 18) + 'Confidentialité et sécurité</h2>'));
   const pr = el('<div class="card"></div>');
-  const rab = el('<div class="row" id="adrow"><div class="l">Bloquer les publicités et traqueurs (uBlock Origin Lite)<small id="adst"></small></div><button class="btn" id="addash">' + I('external') + 'Tableau de bord</button><label class="switch"><input type="checkbox" id="adsw"><span></span></label></div>');
+  const rab = el('<div class="row" id="adrow"><div class="l">Bloquer les publicités et traqueurs (bouclier intégré)<small id="adst"></small></div><label class="switch"><input type="checkbox" id="adsw"><span></span></label></div>');
   pr.appendChild(rab);
   pr.appendChild(el('<div class="row col"><div class="l">Effacer les données de navigation</div><div style="display:flex;gap:18px;flex-wrap:wrap" id="clrbox"><label><input type="checkbox" value="history" checked> Historique</label><label><input type="checkbox" value="cookies" checked> Cookies et données de sites</label><label><input type="checkbox" value="cache" checked> Images et fichiers en cache</label><label><input type="checkbox" value="downloads"> Historique des téléchargements</label></div><div><button class="btn primary" id="clr">' + I('trash') + 'Effacer les données</button></div></div>'));
   main.appendChild(pr);
@@ -860,17 +865,10 @@ async function pageSettings() {
     if (!st) return;
     if (!st.supported) { rab.style.display = 'none'; return; }
     $('#adsw').checked = !!st.enabled;
-    const t = $('#adst');
-    t.className = st.error ? 'err' : '';
-    t.textContent = st.error ? st.error
-      : st.busy ? (st.installed ? 'Application du réglage…' : 'Installation de uBlock Origin Lite en arrière-plan…')
-      : st.installed ? (st.enabled ? 'Actif : les publicités et traqueurs sont bloqués.' : 'Désactivé : l\'extension est installée mais en pause.')
-      : (st.enabled ? 'Installation au prochain démarrage.' : 'Désactivé.');
-    $('#addash').disabled = !st.installed || !st.enabled;
+    $('#adst').textContent = st.enabled ? 'Actif : les publicités et traqueurs sont bloqués.' : 'Désactivé.';
   };
   rn.handlers.adblock = renderAd;
   $('#adsw').onchange = async (e) => renderAd(await rn.call('adblock_toggle', { enabled: e.target.checked }));
-  $('#addash').onclick = () => rn.post({ cmd: 'adblock_options' });
   renderAd(await rn.call('get', { what: 'adblock' }));
 
   // -- Barre d'outils
@@ -1270,47 +1268,85 @@ async function pagePasswords() {
 // ------------------------------------------------------------------ Téléchargements
 async function pageDownloads() {
   main.innerHTML = '<h1>Téléchargements</h1><div class="card" id="list"></div>';
-  const load = async () => {
-    const items = (await rn.call('get', { what: 'downloads' })) || [];
-    const list = $('#list'); list.innerHTML = '';
-    if (!items.length) { list.innerHTML = '<div class="empty">Aucun fichier téléchargé.</div>'; return; }
-    items.forEach((d) => {
-      const name = d.path.split(/[\\/]/).pop();
-      const it = el('<div class="item"><div class="t"><div><b></b> <span class="pill"></span></div><div class="u"></div></div><button class="btn">Ouvrir</button><button class="btn">' + I('folder-open') + 'Dossier</button><button class="icon-btn" title="Retirer">' + I('x', 16) + '</button></div>');
-      $('b', it).textContent = name; $('.u', it).textContent = d.url;
-      $('.pill', it).textContent = d.state === 'done' ? 'Terminé' : d.state === 'progress' ? 'En cours…' : 'Échec';
-      const [o, f, x] = it.querySelectorAll('button');
-      o.onclick = () => rn.post({ cmd: 'dl_open', id: d.id }); f.onclick = () => rn.post({ cmd: 'dl_folder', id: d.id });
-      x.onclick = async () => { await rn.call('dl_remove', { id: d.id }); load(); };
-      if (d.state !== 'done') o.disabled = true;
-      list.appendChild(it);
-    });
+  const list = $('#list'), rows = new Map();
+  let timer = null;
+  const unit = document.documentElement.lang === 'fr' || !document.documentElement.lang ? 'o' : 'B';
+  const size = (n) => { let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return n.toLocaleString('fr-FR', { maximumFractionDigits: i ? 1 : 0 }) + ' ' + ['', 'K', 'M', 'G'][i] + unit; };
+  const dur = (s) => s < 60 ? Math.ceil(s) + ' s' : s < 3600 ? Math.ceil(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+  const put = (e, t) => { if (e.dataset.v !== t) e.textContent = e.dataset.v = t; };
+  const row = (id) => {
+    const it = el('<div class="item"><div class="t"><div><b></b> <span class="pill"></span></div><div class="u"></div><progress max="1"></progress><div class="dli"><span data-noi18n></span><span data-noi18n></span><span>Temps restant : <span data-noi18n></span></span></div></div><button class="btn" data-c="dl_open">Ouvrir</button><button class="btn" data-c="dl_pause">Suspendre</button><button class="btn" data-c="dl_resume">Reprendre</button><button class="btn" data-c="dl_cancel">Annuler</button><button class="btn" data-c="dl_retry">Réessayer</button><button class="btn" data-c="dl_folder">' + I('folder-open') + 'Dossier</button><button class="icon-btn" data-c="dl_remove" title="Retirer">' + I('x', 16) + '</button></div>');
+    it.querySelectorAll('button').forEach((b) => (b.onclick = async () => {
+      if (b.dataset.c === 'dl_remove') await rn.call('dl_remove', { id }); else rn.post({ cmd: b.dataset.c, id });
+      setTimeout(load, 200);
+    }));
+    return it;
   };
-  load(); setInterval(load, 3000);
+  const update = (it, d) => {
+    const run = d.state === 'progress', live = run || d.state === 'paused';
+    put($('b', it), d.path.split(/[\\/]/).pop()); put($('.u', it), d.url);
+    put($('.pill', it), { done: 'Terminé', progress: 'En cours…', paused: 'En pause', canceled: 'Annulé' }[d.state] || 'Échec');
+    const bar = $('progress', it); bar.hidden = !live;
+    if (d.total) bar.value = d.received / d.total; else if (run) bar.removeAttribute('value'); else bar.value = 0;
+    const [sz, sp, eta] = $('.dli', it).children;
+    put(sz, live ? size(d.received) + (d.total ? ' / ' + size(d.total) : '') : d.total || d.received ? size(d.total || d.received) : '');
+    put(sp, run && d.speed ? size(d.speed) + '/s' : '');
+    eta.hidden = !(run && d.speed && d.total);
+    if (!eta.hidden) put($('span', eta), dur(Math.max(0, d.total - d.received) / d.speed));
+    const show = { dl_open: d.state === 'done', dl_pause: run && d.control, dl_resume: d.state === 'paused' && d.control, dl_cancel: live && d.control, dl_retry: d.state === 'failed' || d.state === 'canceled', dl_folder: true, dl_remove: !live };
+    it.querySelectorAll('button').forEach((b) => (b.hidden = !show[b.dataset.c]));
+  };
+  async function load() {
+    const items = (await rn.call('get', { what: 'downloads' })) || [];
+    rows.forEach((it, id) => { if (!items.some((d) => d.id === id)) { it.remove(); rows.delete(id); } });
+    if (!items.length) list.innerHTML = '<div class="empty">Aucun fichier téléchargé.</div>';
+    else if ($('.empty', list)) list.innerHTML = '';
+    items.forEach((d, i) => {
+      let it = rows.get(d.id);
+      if (!it) rows.set(d.id, (it = row(d.id)));
+      update(it, d);
+      if (list.children[i] !== it) list.insertBefore(it, list.children[i] || null);
+    });
+    clearTimeout(timer);
+    timer = setTimeout(load, items.some((d) => d.state === 'progress') ? 1000 : 3000);
+  }
+  load();
 }
 
 // ------------------------------------------------------------------ Extensions
 async function pageExtensions() {
-  main.innerHTML = '<h1>Extensions</h1><div class="tools"><button class="btn primary" id="store">' + I('external') + 'Ouvrir le Chrome Web Store</button><button class="btn" id="unpacked">' + I('folder') + 'Charger l\'extension non empaquetée…</button><button class="btn" id="byid">' + I('download') + 'Installer par ID / URL</button></div><div class="card" id="list"></div>';
+  main.innerHTML = '<h1>Extensions</h1><div class="tools"><button class="btn primary" id="store">' + I('external') + 'Ouvrir le Chrome Web Store</button><button class="btn" id="unpacked" hidden>' + I('folder') + 'Charger l\'extension non empaquetée</button><button class="btn" id="byid">' + I('download') + 'Installer par ID / URL</button><div class="devsw"><span>Mode développeur</span><label class="switch"><input type="checkbox" id="devmode"><span></span></label></div></div><div class="card" id="list"></div>';
   const load = async () => {
     const exts = (await rn.call('get', { what: 'extensions' })) || [];
+    const st = (await rn.call('get', { what: 'settings' })) || {};
+    const pinned = st.pinned_extensions || [], dev = !!st.developer_mode;
+    $('#devmode').checked = dev; $('#unpacked').hidden = !dev;
     const list = $('#list'); list.innerHTML = '';
     if (!exts.length) { list.innerHTML = '<div class="empty">Aucune extension installée.</div>'; return; }
     exts.forEach((e) => {
-      const it = el('<div class="ext"><img><div class="t"><b></b> <span class="pill"></span><p></p><p class="muted" style="font-size:11px"></p><div style="margin-top:10px;display:flex;gap:8px"><button class="btn">Détails / options</button><button class="btn danger">' + I('trash') + 'Supprimer</button></div></div><label class="switch"><input type="checkbox"><span></span></label></div>');
+      const pin = pinned.includes(e.id);
+      const it = el('<div class="ext"><img><div class="t"><b></b> <span class="pill"></span><p></p><p class="muted" style="font-size:11px"></p><div class="acts"><button class="btn">Détails / options</button><button class="btn' + (pin ? ' on' : '') + '">' + I('pin') + (pin ? 'Détacher de la barre d\'outils' : 'Épingler à la barre d\'outils') + '</button><button class="btn danger">' + I('trash') + 'Supprimer</button></div></div><label class="switch"><input type="checkbox"><span></span></label></div>');
       $('img', it).src = e.icon || GLOBE;
       $('b', it).textContent = e.name; $('.pill', it).textContent = e.version || '';
       $('p', it).textContent = e.description || ''; it.querySelectorAll('p')[1].textContent = 'ID : ' + e.id;
-      const [opt, rm] = it.querySelectorAll('button');
+      const [opt, pb, rm] = it.querySelectorAll('button');
       opt.onclick = () => e.options ? rn.post({ cmd: 'ext_options', id: e.id, page: e.options }) : e.popup ? rn.post({ cmd: 'ext_options', id: e.id, page: e.popup }) : toast('Pas de page d\'options', false);
+      pb.onclick = async () => { await rn.call('ext_pin', { id: e.id, pin: !pin }); load(); };
       rm.onclick = async () => { if (await confirmBox('Supprimer « ' + e.name + ' » ?', 'L\'extension et ses données seront supprimées.', 'Supprimer')) { await rn.call('ext_remove', { id: e.id }); setTimeout(load, 600); } };
+      if (dev && e.unpacked) {
+        const rl = el('<button class="btn">' + I('reload') + 'Recharger</button>');
+        rl.onclick = async () => { const r = await rn.call('ext_reload', { id: e.id }); r && r.ok ? toast('Extension rechargée') : toast((r && r.error) || 'Erreur', false); load(); };
+        $('.acts', it).insertBefore(rl, rm);
+        if (e.source) { const src = el('<p class="muted" style="font-size:11px;word-break:break-all">Chargée depuis : <span data-noi18n></span></p>'); $('span', src).textContent = e.source; $('.t', it).insertBefore(src, $('.acts', it)); }
+      }
       const sw = $('input', it); sw.checked = e.enabled;
       sw.onchange = () => rn.call('ext_enable', { id: e.id, enabled: sw.checked });
       list.appendChild(it);
     });
   };
   $('#store').onclick = () => rn.post({ cmd: 'open_url', url: 'https://chromewebstore.google.com/', new_tab: true });
-  $('#unpacked').onclick = async () => { const r = await ask('Charger une extension non empaquetée', [{ label: 'Chemin du dossier contenant manifest.json', value: '' }]); if (r) { const x = await rn.call('ext_load_unpacked', { path: r[0] }); x.ok ? (toast('Installation…'), setTimeout(load, 1500)) : toast(x.error, false); } };
+  $('#devmode').onchange = async (e) => { await saveSettings({ developer_mode: e.target.checked }, true); load(); };
+  $('#unpacked').onclick = async () => { const r = await rn.call('ext_pick_unpacked'); if (r && r.ok) { toast('Installation…'); setTimeout(load, 1500); } else if (r && !r.cancelled) toast(r.error || 'Erreur', false); };
   $('#byid').onclick = async () => { const r = await ask('Installer depuis le Chrome Web Store', [{ label: 'ID (32 lettres) ou URL de la fiche' }]); if (r) { const m = r[0].match(/[a-p]{32}/); if (!m) return toast('ID invalide', false); rn.post({ cmd: 'ext_install_store', id: m[0] }); setTimeout(load, 4000); } };
   rn.handlers.adblock = () => setTimeout(load, 300);
   rn.handlers.ext_changed = () => load(); // installation / suppression / (dés)activation terminée

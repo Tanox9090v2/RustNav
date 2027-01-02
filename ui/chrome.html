@@ -56,7 +56,10 @@ body{display:flex;flex-direction:column}
 #omni .site svg{width:14px;height:14px}
 #cws{display:none;background:var(--accent);color:var(--accent-text);border-radius:14px;padding:4px 12px;font-weight:600;font-size:12px;white-space:nowrap}
 #exts{display:flex;align-items:center}
-#exts img{width:18px;height:18px}
+#exts img{width:18px;height:18px;pointer-events:none}
+#exts .dragging{opacity:.45}
+#exts .drop-before{box-shadow:inset 2px 0 var(--accent)}
+#exts .drop-after{box-shadow:inset -2px 0 var(--accent)}
 .tbsep{width:1px;height:16px;background:var(--border);margin:0 4px;flex:none}
 .icon-btn.on{background:var(--tonal);color:var(--accent)}
 #aibtn.run{animation:pulse 1.2s infinite}
@@ -408,15 +411,40 @@ function render() {
   $('#adbtn').classList.toggle('on', !!(ad.enabled && ad.installed));
   $('#adbtn').style.opacity = ad.busy ? '.5' : '';
   $('#adbtn').title = ad.busy ? 'Bloqueur de publicités : installation…' : ad.error ? 'Bloqueur de publicités : ' + ad.error
-    : ad.enabled ? 'Bloqueur de publicités activé (uBlock Origin Lite) — cliquer pour désactiver' : 'Bloqueur de publicités désactivé — cliquer pour activer';
+    : ad.enabled ? 'Bloqueur de publicités activé — cliquer pour désactiver' : 'Bloqueur de publicités désactivé — cliquer pour activer';
+  renderExts();
+}
+
+// ---------------------------------------------------------------- Extensions épinglées
+let extKey = '', dragExt = '';
+const clearExtDrop = () => document.querySelectorAll('#exts button').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+function renderExts() {
+  const exts = S.extensions || [], key = JSON.stringify(exts);
+  if (key === extKey) return; // ne pas reconstruire pendant un glisser
+  extKey = key;
   const ex = $('#exts');
   ex.innerHTML = '';
-  (S.extensions || []).forEach((e) => {
+  exts.forEach((e, i) => {
     const b = document.createElement('button');
-    b.className = 'icon-btn'; b.title = e.name;
+    b.className = 'icon-btn'; b.title = e.name; b.draggable = true;
     b.innerHTML = e.icon ? '<img>' : rn.icon('puzzle', 18);
     if (e.icon) b.querySelector('img').src = e.icon;
     b.onclick = () => { const r = rect(b); if (e.popup) openPopup('extpopup', r.r - 380, r.y + 4, 380, 560, { id: e.id }); else rn.post({ cmd: 'open_internal', page: 'extensions' }); };
+    b.oncontextmenu = (ev) => {
+      ev.preventDefault(); ev.stopPropagation(); popupKind = '';
+      const r = rect(b); openPopup('extctx', Math.max(0, r.r - 280), r.y + 4, 280, menuH(5, 1) + 36, { id: e.id, name: e.name });
+    };
+    const after = (ev) => { const r = b.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
+    b.ondragstart = (ev) => { dragExt = e.id; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/ext', e.id); b.classList.add('dragging'); };
+    b.ondragend = () => { dragExt = ''; b.classList.remove('dragging'); clearExtDrop(); };
+    b.ondragover = (ev) => { if (!dragExt) return; ev.preventDefault(); clearExtDrop(); b.classList.add(after(ev) ? 'drop-after' : 'drop-before'); };
+    b.ondragleave = () => b.classList.remove('drop-before', 'drop-after');
+    b.ondrop = (ev) => {
+      if (!dragExt) return;
+      ev.preventDefault(); clearExtDrop();
+      const next = after(ev) ? exts[i + 1] : e, before = next ? next.id : '';
+      if (dragExt !== e.id && before !== dragExt) rn.post({ cmd: 'ext_move', id: dragExt, before });
+    };
     ex.appendChild(b);
   });
 }

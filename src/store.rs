@@ -270,6 +270,8 @@ pub struct Settings {
   pub import_offered: bool,
   /// Bloqueur de publicités (uBlock Origin Lite).
   pub adblock: bool,
+  /// uBlock Origin Lite (installé automatiquement avant le bouclier intégré) mis en pause.
+  pub ubo_retired: bool,
   pub ask_download_location: bool,
   pub downloads_dir: String,
   pub restore_tabs: Vec<String>,
@@ -310,6 +312,7 @@ impl Default for Settings {
       passwords_autosignin: true,
       import_offered: false,
       adblock: true,
+      ubo_retired: false,
       ask_download_location: false,
       downloads_dir: String::new(),
       restore_tabs: vec![],
@@ -923,9 +926,12 @@ fn parse_csv_delim(s: &str, delim: char) -> Vec<Vec<String>> {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Download {
   pub id: u64,
+  /// Navigation privée : affiché dans la barre, jamais enregistré.
+  #[serde(skip)]
+  pub private: bool,
   pub url: String,
   pub path: String,
-  pub state: String, // progress | done | failed
+  pub state: String, // progress | paused | done | failed | canceled
   pub ts: u64,
 }
 
@@ -940,11 +946,23 @@ impl Downloads {
     load("downloads.json")
   }
   pub fn save(&self) {
-    save("downloads.json", self)
+    let kept = Downloads { next_id: self.next_id, items: self.items.iter().filter(|d| !d.private).cloned().collect() };
+    save("downloads.json", &kept)
   }
 }
 
 // ---------------------------------------------------------------- Groupes permanents d'onglets (Cloud + Gel/Dégel)
+
+/// Déplace `id` avant `before` (à la fin si `before` est absent).
+pub fn move_before(v: &mut Vec<String>, id: &str, before: &str) {
+  let Some(i) = v.iter().position(|x| x == id) else { return };
+  if id == before {
+    return;
+  }
+  let item = v.remove(i);
+  let at = v.iter().position(|x| x == before).unwrap_or(v.len());
+  v.insert(at, item);
+}
 
 pub const GROUP_COLORS: [&str; 9] = ["blue", "red", "green", "yellow", "purple", "pink", "cyan", "orange", "grey"];
 
@@ -1241,6 +1259,17 @@ mod tests {
     s.glass.tint = "#1a2b3c".into();
     s.sanitize();
     assert_eq!(s.glass.tint, "#1a2b3c");
+  }
+
+  #[test]
+  fn deplacement_des_extensions_epinglees() {
+    let mut v: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+    super::move_before(&mut v, "c", "a");
+    assert_eq!(v, ["c", "a", "b"]);
+    super::move_before(&mut v, "c", "");
+    assert_eq!(v, ["a", "b", "c"]);
+    super::move_before(&mut v, "z", "a");
+    assert_eq!(v, ["a", "b", "c"]);
   }
 
   #[test]

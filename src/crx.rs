@@ -19,10 +19,51 @@ pub fn ext_dir(id: &str, name: &str) -> Option<PathBuf> {
   if is_valid_id(id) && d.join("manifest.json").exists() {
     return Some(d);
   }
-  std::fs::read_dir(&base).ok()?.flatten().map(|e| e.path()).find(|p| {
-    p.file_name().map(|n| n.to_string_lossy().starts_with("local-")).unwrap_or(false)
-      && manifest_info(p).map(|i| i.1 == name).unwrap_or(false)
-  })
+  let locals: Vec<PathBuf> = std::fs::read_dir(&base)
+    .ok()?
+    .flatten()
+    .map(|e| e.path())
+    .filter(|p| p.extension().is_none() && p.file_name().map(|n| n.to_string_lossy().starts_with("local-")).unwrap_or(false))
+    .collect();
+  let saved = |p: &PathBuf| std::fs::read_to_string(p.join(ID_FILE)).ok();
+  locals
+    .iter()
+    .find(|p| saved(p).as_deref() == Some(id))
+    // Installées avant la mémorisation de l'identifiant : rapprochement par le nom.
+    .or_else(|| locals.iter().find(|p| saved(p).is_none() && manifest_info(p).map(|i| i.1 == name).unwrap_or(false)))
+    .cloned()
+}
+
+/// Fichiers ajoutés à la copie d'une extension non empaquetée.
+pub const SOURCE_FILE: &str = "rustnav_source.txt";
+pub const ID_FILE: &str = "rustnav_id.txt";
+
+/// Dossier d'origine d'une extension non empaquetée.
+pub fn source_of(dir: &Path) -> Option<PathBuf> {
+  std::fs::read_to_string(dir.join(SOURCE_FILE)).ok().map(PathBuf::from)
+}
+
+pub fn copy_unpacked(from: &Path, to: &Path) -> std::io::Result<()> {
+  let _ = std::fs::remove_dir_all(to);
+  copy_dir(from, to)?;
+  std::fs::write(to.join(SOURCE_FILE), from.to_string_lossy().as_bytes())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+  std::fs::create_dir_all(to)?;
+  for e in std::fs::read_dir(from)? {
+    let e = e?;
+    let (p, d) = (e.path(), to.join(e.file_name()));
+    if e.file_type()?.is_dir() {
+      // L'historique git n'appartient pas à l'extension.
+      if e.file_name() != ".git" {
+        copy_dir(&p, &d)?;
+      }
+    } else {
+      std::fs::copy(&p, &d)?;
+    }
+  }
+  Ok(())
 }
 
 pub fn is_valid_id(id: &str) -> bool {

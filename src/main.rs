@@ -5,12 +5,15 @@
 
 mod ai;
 mod crx;
+mod downloads;
+mod errpage;
 mod favicon;
 mod import;
 mod instance;
 mod journal;
 mod memory;
 mod secure;
+mod shield;
 mod store;
 mod translate;
 mod unlock;
@@ -34,7 +37,9 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{CursorIcon, Fullscreen, Icon, ResizeDirection, Window, WindowBuilder};
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::http::{header::CONTENT_TYPE, Request, Response};
-use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
+#[cfg(not(windows))]
+use wry::NewWindowResponse;
+use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
 use store::{Bookmarks, Downloads, History, Passwords, Sessions, Settings, TabGroups};
 
@@ -50,6 +55,10 @@ const UI_AI: &str = include_str!("../ui/ai.html");
 const UI_POPUP: &str = include_str!("../ui/popup.html");
 const UI_COMMON: &str = include_str!("../ui/common.css");
 const UI_COMMON_JS: &str = concat!(include_str!("../ui/common.js"), include_str!("../ui/i18n.js"));
+const UI_DLBAR: &str = include_str!("../ui/dlbar.html");
+/// Mesure la taille naturelle d'une pop-up d'extension.
+const EXT_SIZE_JS: &str = "addEventListener('load',()=>{const m=()=>{const d=document.documentElement,s=document.createElement('style');s.textContent=':where(html,body){width:max-content;height:max-content;min-height:0}';d.appendChild(s);const r=d.getBoundingClientRect();s.remove();try{window.ipc.postMessage(JSON.stringify({cmd:'ext_size',w:Math.ceil(r.width),h:Math.ceil(r.height)}))}catch(e){}};m();setTimeout(m,300);setTimeout(m,1200)});";
+const UI_ERROR: &str = include_str!("../ui/error.html");
 const CONTENT_JS: &str = include_str!("../ui/content.js");
 
 const TABBAR_H: f64 = 40.0;
@@ -63,6 +72,8 @@ enum Src {
   Chrome,
   Ai,
   Popup,
+  /// Barre des téléchargements, en bas de la fenêtre.
+  Shelf,
   Tab(u32),
 }
 
@@ -78,10 +89,18 @@ enum UserEvent {
   Ipc { src: Src, uri: String, body: String },
   PageLoad { tab: u32, started: bool, url: String },
   Title { tab: u32, title: String },
+  #[cfg_attr(windows, allow(dead_code))]
   NewWindow { tab: u32, url: String },
   /// Adresses transmises par un second lancement.
   OpenUrls(Vec<String>),
-  DownloadStart { tab: u32, url: String, path: PathBuf },
+  /// `op` : identifiant de l'opération WebView2 (0 ailleurs : pas de progression).
+  DownloadStart { tab: u32, url: String, path: PathBuf, op: u64 },
+  /// Dossier choisi pour une extension non empaquetée (`None` : annulé).
+  Unpacked { src: Src, req: Value, path: Option<PathBuf> },
+  PageError { tab: u32, failure: errpage::Failure },
+  /// window.open (Windows) : `tab` = 0 pour une pop-up d'extension.
+  WindowRequest { tab: u32, url: String, key: u64 },
+  WindowClose { tab: u32 },
   DownloadDone { url: String, path: Option<PathBuf>, ok: bool },
   LiveFrame(Vec<u8>),
   SnapDom { dom: String, then: Then, mark: bool },
@@ -94,7 +113,7 @@ enum UserEvent {
   ExtInstalled(Result<(PathBuf, String), String>),
   /// Résultat de l'ajout au profil WebView2 d'une extension décompressée (`pin` : épingler si succès).
   #[cfg_attr(not(windows), allow(dead_code))]
-  ExtAdded { dir: PathBuf, pin: bool, r: Result<String, String> },
+  ExtAdded { dir: PathBuf, pin: bool, r: Result<(String, String), String> },
   /// La liste des extensions a changé (activation, suppression…).
   #[cfg_attr(not(windows), allow(dead_code))]
   ExtChanged,
@@ -108,14 +127,6 @@ enum UserEvent {
   #[cfg_attr(not(windows), allow(dead_code))]
   Translate { tab: u32, url: Option<String>, text: Option<String> },
   Update(update::Status),
-  /// État de uBlock Origin Lite dans le profil WebView2 : (installée, activée).
-  #[cfg_attr(not(windows), allow(dead_code))]
-  AdblockState { installed: bool, enabled: bool },
-  #[cfg_attr(not(windows), allow(dead_code))]
-  AdblockDownloaded(Result<PathBuf, String>),
-  #[cfg_attr(not(windows), allow(dead_code))]
-  AdblockAdded(Result<(), String>),
-
 }
 
 #[cfg(windows)]
@@ -207,6 +218,14 @@ struct App {
   history: History,
   passwords: Passwords,
   downloads: Downloads,
+  shelf: downloads::Shelf,
+  /// Adresse en échec de chaque onglet affichant une page d'erreur.
+  failed: HashMap<u32, String>,
+  /// Environnement de la page ouvrante, pour l'onglet créé à la demande de window.open.
+  #[cfg(windows)]
+  adopt_env: Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>,
+  /// Dossier de chaque extension (les non empaquetées n'ont pas le nom de leur identifiant).
+  ext_dirs: HashMap<String, PathBuf>,
   tab_groups: TabGroups,
   sessions: Sessions,
   crash_restore: Option<store::SessionSnapshot>,
@@ -233,12 +252,6 @@ struct App {
   updater: update::Updater,
   /// Version déjà annoncée à l'utilisateur (évite de répéter la notification).
   update_announced: String,
-  /// Bloqueur de pubs (uBlock Origin Lite) : état connu de l'extension.
-  adblock_installed: bool,
-  adblock_busy: bool,
-  adblock_error: String,
-  /// Vérifie la présence de l'extension juste après son ajout.
-  adblock_verify: bool,
   /// Fin de validité du code Windows déjà saisi.
   unlocked_until: Option<std::time::Instant>,
   unlock_pending: bool,
@@ -270,6 +283,9 @@ fn is_internal(url: &str) -> bool {
 fn display_url(url: &str) -> String {
   if let Some(rest) = url.strip_prefix(INTERNAL) {
     let rest = rest.trim_end_matches('/');
+    if rest.starts_with("error?k=game") {
+      return "rnav://dino".into();
+    }
     if rest.is_empty() || rest.starts_with("newtab") {
       return String::new();
     }
@@ -282,6 +298,9 @@ fn resolve_input(text: &str, s: &Settings) -> String {
   let t = text.trim();
   if t.is_empty() {
     return internal("newtab");
+  }
+  if matches!(t.trim_end_matches('/'), "rnav://dino" | "chrome://dino" | "edge://surf") {
+    return internal("error?k=game");
   }
   for p in ["rnav://", "chrome://", "edge://"] {
     if let Some(rest) = t.strip_prefix(p) {
@@ -386,6 +405,8 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     "chrome" => html(with_css(UI_CHROME)),
     "ai" => html(with_css(UI_AI)),
     "popup" => html(with_css(UI_POPUP)),
+    "dlbar" => html(with_css(UI_DLBAR)),
+    "error" => html(with_css(UI_ERROR)),
     "" | "newtab" => html(with_css(UI_NEWTAB)),
     p if p.starts_with("exticon/") => {
       // exticon/<id>/<chemin relatif>
@@ -484,7 +505,7 @@ impl App {
     let f = self.frame();
     let ch = self.chrome_h();
     let ai = if self.ai_open && !self.html_fullscreen { self.ai_width.min(w * 0.6) } else { 0.0 };
-    (f, ch, w - 2.0 * f - ai, h - ch - f)
+    (f, ch, w - 2.0 * f - ai, h - ch - f - self.shelf_h())
   }
 
   fn layout(&mut self) {
@@ -510,9 +531,10 @@ impl App {
     if let Some(ai) = &self.ai_view {
       let show = self.ai_open && !self.html_fullscreen;
       let aw = self.ai_width.min(w * 0.6);
-      let _ = ai.set_bounds(Self::rect(w - f - aw, ch, aw, h - ch - f));
+      let _ = ai.set_bounds(Self::rect(w - f - aw, ch, aw, h - ch - f - self.shelf_h()));
       let _ = ai.set_visible(show);
     }
+    self.layout_shelf();
   }
 
   fn builder<'a>(ctx: &'a mut WebContext, proxy: &EventLoopProxy<UserEvent>, src: Src, register_protocol: bool) -> WebViewBuilder<'a> {
@@ -573,6 +595,11 @@ impl App {
     match src {
       Src::Chrome => {
         let _ = self.chrome.evaluate_script(&js);
+      }
+      Src::Shelf => {
+        if let Some(v) = &self.shelf.view {
+          let _ = v.evaluate_script(&js);
+        }
       }
       Src::Ai => {
         if let Some(a) = &self.ai_view {
@@ -668,13 +695,41 @@ impl App {
     let proxy = self.proxy.clone();
     let p1 = proxy.clone();
     let p2 = proxy.clone();
+    #[cfg(not(windows))]
     let p3 = proxy.clone();
     let p4 = proxy.clone();
     let p5 = proxy.clone();
     let dl_dir = self.dl_dir.clone();
     let content_js = CONTENT_JS.replace("__RN_TOKEN__", token);
-    let wv = Self::builder(&mut self.ctx, &proxy, Src::Tab(id), reg)
-      .with_url(target)
+    #[allow(unused_mut)]
+    let mut b = Self::builder(&mut self.ctx, &proxy, Src::Tab(id), reg);
+    #[cfg(windows)]
+    let adopting = match self.adopt_env.take() {
+      Some(env) => {
+        use wry::WebViewBuilderExtWindows;
+        b = b.with_environment(env);
+        true
+      }
+      None => false,
+    };
+    #[cfg(not(windows))]
+    let adopting = false;
+    // Onglet adopté : c'est WebView2 qui y chargera la page demandée.
+    if !adopting {
+      b = b.with_url(target);
+    }
+    // Windows : les fenêtres sont traitées par `win::on_new_window`.
+    #[cfg(not(windows))]
+    {
+      b = b.with_new_window_req_handler(move |url, features| {
+        if features.size.is_some() && !url.is_empty() {
+          return NewWindowResponse::Allow;
+        }
+        let _ = p3.send_event(UserEvent::NewWindow { tab: id, url });
+        NewWindowResponse::Deny
+      });
+    }
+    let wv = b
       .with_bounds(Self::rect(cx, cy, cw, ch))
       .with_visible(visible)
       .with_incognito(private)
@@ -685,13 +740,6 @@ impl App {
       .with_document_title_changed_handler(move |title| {
         let _ = p2.send_event(UserEvent::Title { tab: id, title });
       })
-      .with_new_window_req_handler(move |url, features| {
-        if features.size.is_some() && !url.is_empty() {
-          return NewWindowResponse::Allow;
-        }
-        let _ = p3.send_event(UserEvent::NewWindow { tab: id, url });
-        NewWindowResponse::Deny
-      })
       .with_download_started_handler(move |url, path| {
         let dir = dl_dir.lock().map(|d| d.clone()).unwrap_or_default();
         let _ = std::fs::create_dir_all(&dir);
@@ -701,7 +749,10 @@ impl App {
           .filter(|n| !n.is_empty())
           .unwrap_or_else(|| url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("fichier").to_string());
         *path = store::unique_path(&dir, &name);
-        let _ = p4.send_event(UserEvent::DownloadStart { tab: id, url, path: path.clone() });
+        // Windows : signalé par `win::on_download`, qui donne accès à la progression.
+        if cfg!(not(windows)) {
+          let _ = p4.send_event(UserEvent::DownloadStart { tab: id, url, path: path.clone(), op: 0 });
+        }
         true
       })
       .with_download_completed_handler(move |url, path, ok| {
@@ -716,6 +767,23 @@ impl App {
       win::on_process_failed(&wv, move |kind| {
         let _ = pf.send_event(UserEvent::ProcessFailed { src: Src::Tab(id), kind });
       });
+      let pw = self.proxy.clone();
+      win::on_new_window(&wv, move |key, url| {
+        let _ = pw.send_event(UserEvent::WindowRequest { tab: id, url, key });
+      });
+      let pc = self.proxy.clone();
+      win::on_close_requested(&wv, move || {
+        let _ = pc.send_event(UserEvent::WindowClose { tab: id });
+      });
+      let pe = self.proxy.clone();
+      shield::install(&wv);
+      errpage::install(&wv, move |failure| {
+        let _ = pe.send_event(UserEvent::PageError { tab: id, failure });
+      });
+      let pd = self.proxy.clone();
+      win::on_download(&wv, move |op, url, path| {
+        let _ = pd.send_event(UserEvent::DownloadStart { tab: id, url, path, op });
+      });
       win::on_fullscreen(&wv, move |on| {
         let _ = p.send_event(UserEvent::HtmlFullscreen { tab: id, on });
       });
@@ -725,6 +793,35 @@ impl App {
       });
     }
     Ok(wv)
+  }
+
+  /// window.open : toujours un onglet de RustNav, jamais une fenêtre du moteur.
+  #[cfg(windows)]
+  fn open_requested_window(&mut self, opener: u32, url: String, key: u64) {
+    use wry::WebViewExtWindows;
+    let from = self.tab(opener).and_then(|t| t.wv.as_ref().map(|w| (w.environment(), t.private)));
+    // Onglet ouvrant fermé entre-temps : demande abandonnée (jamais rouverte hors navigation privée).
+    if opener != 0 && from.is_none() {
+      return win::adopt_window(key, None);
+    }
+    match from {
+      Some((env, private)) => {
+        self.adopt_env = Some(env);
+        let expected = self.next_tab;
+        let id = self.new_tab(if url.is_empty() { "about:blank" } else { &url }, private, true);
+        self.adopt_env = None;
+        // En cas d'échec `new_tab` renvoie l'onglet actif : ne jamais l'adopter.
+        win::adopt_window(key, self.tab(id).filter(|_| id == expected).and_then(|t| t.wv.as_ref()));
+      }
+      None => {
+        // Pop-up d'extension : pas de page ouvrante à conserver.
+        win::adopt_window(key, None);
+        self.close_popup();
+        if !url.is_empty() && url != "about:blank" {
+          self.new_tab(&url, false, true);
+        }
+      }
+    }
   }
 
   fn new_tab(&mut self, url: &str, private: bool, activate: bool) -> u32 {
@@ -851,6 +948,7 @@ impl App {
       1 | 2 => {
         let view = match src {
           Src::Tab(id) => self.tab(id).and_then(|t| t.wv.as_ref()),
+          Src::Shelf => self.shelf.view.as_ref(),
           _ => Some(&self.chrome),
         };
         if let Some(wv) = view {
@@ -874,7 +972,7 @@ impl App {
       return;
     }
     let mode = self.settings.memory_saver.clone();
-    let downloading = self.downloads.items.iter().any(|d| d.state == "progress" && store::now_ms().saturating_sub(d.ts) < 6 * 3600 * 1000);
+    let downloading = self.downloads.items.iter().any(|d| (d.state == "progress" || d.state == "paused") && store::now_ms().saturating_sub(d.ts) < 6 * 3600 * 1000);
     let active = self.active;
     let mut discard = vec![];
     for t in &mut self.tabs {
@@ -1170,15 +1268,24 @@ impl App {
     // Une extension désactivée (ou absente du profil) reste épinglée mais n'est pas affichée : sa pop-up serait bloquée.
     let shown = |id: &String| self.ext_state.as_ref().map(|m| m.get(id) == Some(&true)).unwrap_or(true);
     for id in self.settings.pinned_extensions.iter().filter(|id| shown(id)) {
-      let dir = crx::extensions_dir().join(id);
+      let dir = self.ext_path(id);
+      let folder = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
       if let Some((_, name, popup, icon)) = crx::manifest_info(&dir) {
         v.push(json!({
           "id": id, "name": name, "popup": popup.is_some(),
-          "icon": icon.map(|i| internal(&format!("exticon/{}/{}", id, i.trim_start_matches('/')))),
+          "icon": icon.map(|i| internal(&format!("exticon/{}/{}", folder, i.trim_start_matches('/')))),
         }));
       }
     }
     v
+  }
+
+  fn ext_path(&self, id: &str) -> PathBuf {
+    let d = crx::extensions_dir().join(id);
+    if d.join("manifest.json").exists() {
+      return d;
+    }
+    self.ext_dirs.get(id).cloned().unwrap_or(d)
   }
 
   fn push_state(&self) {
@@ -1231,7 +1338,7 @@ impl App {
         "cws_id": crx::id_from_store_url(&url).filter(|id| !self.ext_installed(id)),
         "extensions": self.pinned_extensions(),
         "pw_pending": self.pending_pw.is_some(),
-        "downloads_active": self.downloads.items.iter().any(|d| d.state == "progress"),
+        "downloads_active": self.downloads.items.iter().any(|d| d.state == "progress" || d.state == "paused"),
         "agent_running": self.agent_stop.is_some(),
         "update": self.update_badge(),
         "adblock": self.adblock_json(),
@@ -1271,10 +1378,19 @@ impl App {
       b = b.with_transparent(false);
     } else {
       // Page d'extension : fermeture au clic extérieur.
-      b = b.with_initialization_script("window.addEventListener('blur',()=>{try{window.ipc.postMessage(JSON.stringify({cmd:'popup_close'}))}catch(e){}});");
+      b = b
+        .with_initialization_script("window.addEventListener('blur',()=>{try{window.ipc.postMessage(JSON.stringify({cmd:'popup_close'}))}catch(e){}});")
+        .with_initialization_script_for_main_only(EXT_SIZE_JS, true);
     }
     match b.build_as_child(&self.window) {
       Ok(wv) => {
+        #[cfg(windows)]
+        {
+          let p = self.proxy.clone();
+          win::on_new_window(&wv, move |key, url| {
+            let _ = p.send_event(UserEvent::WindowRequest { tab: 0, url, key });
+          });
+        }
         if url.is_none() {
           #[cfg(windows)]
           win::lock_zoom_100(&wv);
@@ -1289,6 +1405,23 @@ impl App {
         self.popup_rect = (x, y, w, h);
       }
       Err(e) => self.toast(&format!("Pop-up impossible : {}", e)),
+    }
+  }
+
+  /// Comme Chrome : la fenêtre prend la taille du contenu (800 x 600 au plus, sans sortir de la fenêtre).
+  fn fit_ext_popup(&mut self, w: f64, h: f64) {
+    if w < 1.0 || h < 1.0 {
+      return;
+    }
+    let (ww, wh) = self.win_size();
+    let (x, y, old_w, _) = self.popup_rect;
+    let w = w.clamp(160.0, 800.0).min(ww - 8.0);
+    let h = h.clamp(40.0, 600.0).min((wh - y - 8.0).max(40.0));
+    // Le bord droit reste sous le bouton.
+    let x = (x + old_w - w).clamp(4.0, (ww - w - 4.0).max(4.0));
+    if let Some(wv) = &self.popup {
+      let _ = wv.set_bounds(Self::rect(x, y, w, h));
+      self.popup_rect = (x, y, w, h);
     }
   }
 
@@ -1589,6 +1722,9 @@ impl App {
               "version": info.as_ref().map(|i| i.0["version"].clone()).unwrap_or(Value::Null),
               "description": info.as_ref().map(|i| crx::resolve_msg(&dir, &i.0, i.0["description"].as_str().unwrap_or(""))).unwrap_or_default(),
               "popup": info.as_ref().and_then(|i| i.2.clone()),
+              "dir": dname,
+              "unpacked": dname.starts_with("local-"),
+              "source": std::fs::read_to_string(dir.join(crx::SOURCE_FILE)).ok(),
               "icon": info.as_ref().and_then(|i| i.3.clone()).map(|ic| internal(&format!("exticon/{}/{}", dname, ic.trim_start_matches('/')))),
               "options": info.as_ref().and_then(|i| i.0["options_page"].as_str().or(i.0["options_ui"]["page"].as_str()).map(String::from)),
             }))
@@ -1609,7 +1745,7 @@ impl App {
       let p = self.proxy.clone();
       let d = dir.clone();
       win::add_extension(self.any_view(), &dir, move |r| {
-        let r = r.map(|e| if e.name.is_empty() { name } else { e.name });
+        let r = r.map(|e| (e.id, if e.name.is_empty() { name } else { e.name }));
         let _ = p.send_event(UserEvent::ExtAdded { dir: d, pin, r });
       });
     }
@@ -1621,10 +1757,14 @@ impl App {
   }
 
   #[cfg(windows)]
-  fn on_ext_added(&mut self, dir: PathBuf, pin: bool, r: Result<String, String>) {
-    let id = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+  fn on_ext_added(&mut self, dir: PathBuf, pin: bool, r: Result<(String, String), String>) {
+    let folder = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     match r {
-      Ok(name) => {
+      Ok((id, name)) => {
+        if folder.starts_with("local-") {
+          let _ = std::fs::write(dir.join(crx::ID_FILE), &id);
+          self.ext_dirs.insert(id.clone(), dir.clone());
+        }
         if pin && !self.settings.pinned_extensions.contains(&id) {
           self.settings.pinned_extensions.push(id.clone());
           self.settings.save();
@@ -1634,16 +1774,87 @@ impl App {
       }
       Err(e) => {
         // Refusée par WebView2 : on ne garde ni le dossier (sinon elle paraîtrait installée) ni l'épingle.
-        if dir.parent() == Some(crx::extensions_dir().as_path()) {
+        if dir.parent() == Some(crx::extensions_dir().as_path()) && !dir.join(crx::ID_FILE).exists() {
           let _ = std::fs::remove_dir_all(&dir);
         }
-        self.settings.pinned_extensions.retain(|x| x != &id);
+        self.settings.pinned_extensions.retain(|x| x != &folder);
         self.settings.save();
-        journal::log("extension", &format!("refusée ({}) : {}", id, e));
+        journal::log("extension", &format!("refusée ({}) : {}", folder, e));
         self.toast(&format!("Échec de l'installation : {}", e));
       }
     }
     self.ext_changed();
+  }
+
+  /// Charge un dossier non empaqueté : copié dans `extensions/`, l'origine est retenue pour « Recharger ».
+  fn load_unpacked(&mut self, path: &std::path::Path) -> Value {
+    let fail = |e: &str| json!({"ok": false, "error": e});
+    let Some((_, name, _, _)) = crx::manifest_info(path) else {
+      return fail("Dossier invalide (manifest.json introuvable)");
+    };
+    if path.starts_with(crx::extensions_dir()) {
+      return fail("Dossier invalide (manifest.json introuvable)");
+    }
+    // Déjà chargée depuis ce dossier : on la recharge, sans créer de doublon.
+    if let Some((id, _)) = self.ext_dirs.iter().find(|(_, d)| crx::source_of(d).as_deref() == Some(path)) {
+      let id = id.clone();
+      return self.reload_unpacked(&id);
+    }
+    let dest = crx::extensions_dir().join(format!("local-{}", store::now_ms()));
+    if crx::copy_unpacked(path, &dest).is_err() {
+      let _ = std::fs::remove_dir_all(&dest);
+      return fail("Copie impossible");
+    }
+    self.install_extension_dir(dest, name, false);
+    json!({"ok": true})
+  }
+
+  fn pick_unpacked(&mut self, src: Src, req: Value) {
+    #[cfg(windows)]
+    {
+      use tao::platform::windows::WindowExtWindows;
+      let hwnd = self.window.hwnd() as isize;
+      let p = self.proxy.clone();
+      std::thread::spawn(move || {
+        let path = win::pick_folder(hwnd, "Dossier de l'extension non empaquetée");
+        let _ = p.send_event(UserEvent::Unpacked { src, req, path });
+      });
+    }
+    #[cfg(not(windows))]
+    {
+      self.toast("Les extensions Chrome nécessitent la version Windows (WebView2).");
+      self.send(src, json!({"type":"reply","req": req, "data": {"cancelled": true}}));
+    }
+  }
+
+  /// Recopie le dossier d'origine au même endroit (même identifiant, épingle conservée).
+  fn reload_unpacked(&mut self, id: &str) -> Value {
+    let fail = |e: &str| json!({"ok": false, "error": e});
+    let dir = self.ext_path(id);
+    let Some(source) = crx::source_of(&dir) else {
+      return fail("Dossier d'origine inconnu");
+    };
+    let fresh = dir.with_extension("new");
+    if !source.join("manifest.json").exists() || crx::copy_unpacked(&source, &fresh).is_err() {
+      let _ = std::fs::remove_dir_all(&fresh);
+      return fail("Dossier d'origine introuvable");
+    }
+    if self.popup_kind == "extpopup" {
+      self.close_popup();
+    }
+    self.finish_reload(dir);
+    json!({"ok": true})
+  }
+
+  fn finish_reload(&mut self, dir: PathBuf) {
+    let fresh = dir.with_extension("new");
+    // L'identifiant suit la copie : un manifeste refusé ne fait pas disparaître l'extension.
+    let _ = std::fs::copy(dir.join(crx::ID_FILE), fresh.join(crx::ID_FILE));
+    if std::fs::remove_dir_all(&dir).is_err() || std::fs::rename(&fresh, &dir).is_err() {
+      journal::log("extension", "rechargement : remplacement du dossier impossible");
+    }
+    let name = crx::manifest_info(&dir).map(|i| i.1).unwrap_or_default();
+    self.install_extension_dir(dir, name, false);
   }
 
   /// Après un changement d'extensions : relit l'état, met à jour la barre d'outils,
@@ -1679,11 +1890,8 @@ impl App {
     json!({
       "type": "adblock",
       "enabled": self.settings.adblock,
-      "installed": self.adblock_installed,
-      "busy": self.adblock_busy,
-      "error": self.adblock_error,
       "supported": cfg!(windows),
-      "id": UBO_LITE_ID,
+      "blocked": shield::blocked_count(),
     })
   }
 
@@ -1695,86 +1903,29 @@ impl App {
     }
   }
 
-  /// Aligne l'extension uBlock Origin Lite sur `settings.adblock` :
-  /// installation en arrière-plan si absente, activation / désactivation sinon.
-  fn adblock_sync(&mut self) {
-    #[cfg(windows)]
-    {
-      let p = self.proxy.clone();
-      win::list_extensions(self.any_view(), move |list| {
-        let e = list.iter().find(|e| e.id == UBO_LITE_ID);
-        let _ = p.send_event(UserEvent::AdblockState { installed: e.is_some(), enabled: e.map(|e| e.enabled).unwrap_or(false) });
-      });
-    }
-  }
-
-  #[cfg(windows)]
-  fn on_adblock_state(&mut self, installed: bool, enabled: bool) {
-    self.adblock_installed = installed;
-    let verify = std::mem::take(&mut self.adblock_verify);
-    if !installed && verify {
-      self.adblock_busy = false;
-      self.adblock_error = "Extension ajoutée mais introuvable dans le profil.".into();
-    } else if installed {
-      if enabled != self.settings.adblock {
-        let p = self.proxy.clone();
-        win::enable_extension(self.any_view(), UBO_LITE_ID.into(), self.settings.adblock, move || {
-          let _ = p.send_event(UserEvent::AdblockAdded(Ok(())));
-        });
-        self.adblock_busy = true;
-      } else {
-        self.adblock_busy = false;
-      }
-    } else if self.settings.adblock && !self.adblock_busy {
-      self.adblock_busy = true;
-      self.adblock_error.clear();
-      let dir = crx::extensions_dir().join(UBO_LITE_ID);
-      let p = self.proxy.clone();
-      std::thread::spawn(move || {
-        // Réutilise une copie déjà téléchargée si elle est complète.
-        let r = if dir.join("manifest.json").exists() { Ok(dir) } else { crx::download_and_unpack(UBO_LITE_ID).map(|(d, _)| d) };
-        let _ = p.send_event(UserEvent::AdblockDownloaded(r));
-      });
+  /// Applique le réglage au bouclier ; la page affichée est rechargée pour que l'effet se voie.
+  fn apply_adblock(&mut self) {
+    shield::set_enabled(self.settings.adblock);
+    if self.active_tab().is_some_and(|t| !is_internal(&t.url)) {
+      self.eval_active("location.reload()");
     }
     self.push_adblock();
   }
 
+  /// Une fois : l'extension uBlock Origin Lite que RustNav installait seul est mise en pause
+  /// (le bouclier la remplace). Elle reste dans la liste, réactivable par l'utilisateur.
   #[cfg(windows)]
-  fn on_adblock_downloaded(&mut self, r: Result<PathBuf, String>) {
-    match r {
-      Ok(dir) => {
-        let p = self.proxy.clone();
-        win::add_extension(self.any_view(), &dir, move |r| {
-          let _ = p.send_event(UserEvent::AdblockAdded(r.map(|_| ())));
-        });
-      }
-      Err(e) => {
-        self.adblock_busy = false;
-        journal::log("extension", &format!("bloqueur de pubs : {}", e));
-        self.adblock_error = format!("{} (nouvel essai au prochain démarrage)", e);
-        self.push_adblock();
-      }
+  fn retire_ubo(&mut self) {
+    if self.settings.ubo_retired {
+      return;
     }
-  }
-
-  #[cfg(windows)]
-  fn on_adblock_added(&mut self, r: Result<(), String>) {
-    self.adblock_busy = false;
-    match r {
-      Ok(()) => {
-        self.adblock_error.clear();
-        // Relit l'état réel (et applique la désactivation si l'utilisateur a changé d'avis entre-temps).
-        self.adblock_busy = true;
-        self.adblock_verify = true;
-        self.adblock_sync();
-        // L'extension vient d'arriver dans le profil : icônes et fiche du Web Store à jour.
-        self.ext_changed();
-      }
-      Err(e) => {
-        journal::log("extension", &format!("bloqueur de pubs : {}", e));
-        self.adblock_error = format!("Installation impossible : {}", e);
-        self.push_adblock();
-      }
+    self.settings.ubo_retired = true;
+    self.settings.save();
+    if crx::extensions_dir().join(UBO_LITE_ID).join("manifest.json").exists() {
+      let p = self.proxy.clone();
+      win::enable_extension(self.any_view(), UBO_LITE_ID.into(), false, move || {
+        let _ = p.send_event(UserEvent::ExtChanged);
+      });
     }
   }
 
@@ -1806,34 +1957,6 @@ impl App {
   }
 
   // ---------------------------------------------------------------- Téléchargements
-
-  fn on_download_start(&mut self, url: String, path: PathBuf) {
-    self.downloads.next_id += 1;
-    self.downloads.items.push(store::Download {
-      id: self.downloads.next_id,
-      url,
-      path: path.to_string_lossy().to_string(),
-      state: "progress".into(),
-      ts: store::now_ms(),
-    });
-    self.downloads.save();
-    self.toast(&format!("Téléchargement : {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
-    self.push_state();
-  }
-
-  fn on_download_done(&mut self, url: String, path: Option<PathBuf>, ok: bool) {
-    if let Some(d) = self.downloads.items.iter_mut().rev().find(|d| d.url == url && d.state == "progress") {
-      d.state = if ok { "done".into() } else { "failed".into() };
-      if let Some(p) = path {
-        d.path = p.to_string_lossy().to_string();
-      }
-      let name = std::path::Path::new(&d.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-      let msg = if ok { format!("Téléchargé : {}", name) } else { format!("Échec du téléchargement : {}", name) };
-      self.downloads.save();
-      self.toast(&msg);
-    }
-    self.push_state();
-  }
 
   // ---------------------------------------------------------------- Raccourcis
 
@@ -1977,7 +2100,7 @@ impl App {
       journal::log("action", &cmd.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(30).collect::<String>());
     }
     let trusted = match src {
-      Src::Chrome | Src::Ai => is_internal(&uri),
+      Src::Chrome | Src::Ai | Src::Shelf => is_internal(&uri),
       // Une pop-up d'extension (chrome-extension://) est du code tiers : jamais de confiance.
       Src::Popup => is_internal(&uri),
       Src::Tab(_) => is_internal(&uri),
@@ -2016,6 +2139,13 @@ impl App {
       }
       "popup_close" if src == Src::Popup => {
         self.close_popup();
+        return;
+      }
+      // Dimensions seulement : accepté d'une pop-up d'extension, bornées ensuite.
+      "ext_size" => {
+        if src == Src::Popup && self.popup_kind == "extpopup" {
+          self.fit_ext_popup(m["w"].as_f64().unwrap_or(0.0), m["h"].as_f64().unwrap_or(0.0));
+        }
         return;
       }
       "urlchange" => {
@@ -2157,6 +2287,7 @@ impl App {
 
     match cmd.as_str() {
       "ready" => match src {
+        Src::Shelf => {}
         Src::Chrome => {
           let _ = self.chrome.zoom(1.0);
           self.push_state();
@@ -2566,7 +2697,7 @@ impl App {
           }
           "extpopup" => {
             let id = data["id"].as_str().unwrap_or("").to_string();
-            let dir = crx::extensions_dir().join(&id);
+            let dir = self.ext_path(&id);
             if let Some((_, _, Some(popup), _)) = crx::manifest_info(&dir) {
               let u = format!("chrome-extension://{}/{}", id, popup.trim_start_matches('/'));
               self.open_popup(&kind, x, y, w, h, data, Some(u), true);
@@ -2691,7 +2822,7 @@ impl App {
             "history": self.sessions.history.iter().rev().collect::<Vec<_>>(),
             "groups": self.tab_groups.groups,
           }),
-          "downloads" => json!(self.downloads.items.iter().rev().collect::<Vec<_>>()),
+          "downloads" => json!(self.downloads_json()),
           "adblock" => self.adblock_json(),
           "pw_check" => self.passwords.check(),
           "pw_never" => json!(self.passwords.never_save),
@@ -2744,8 +2875,7 @@ impl App {
             self.broadcast_theme();
           }
           if adblock_changed {
-            self.adblock_sync();
-            self.push_adblock();
+            self.apply_adblock();
           }
           self.updater.auto.store(self.settings.auto_update, std::sync::atomic::Ordering::Relaxed);
           if let Ok(mut d) = self.dl_dir.lock() {
@@ -2785,8 +2915,7 @@ impl App {
           favicon::clear();
         }
         if what.iter().any(|w| w == "downloads") {
-          self.downloads.items.clear();
-          self.downloads.save();
+          self.downloads_clear();
         }
         let cookies = what.iter().any(|w| w == "cookies");
         let cache = what.iter().any(|w| w == "cache");
@@ -2902,21 +3031,8 @@ impl App {
       "adblock_toggle" => {
         self.settings.adblock = m["enabled"].as_bool().unwrap_or(!self.settings.adblock);
         self.settings.save();
-        self.adblock_sync();
-        self.push_adblock();
+        self.apply_adblock();
         reply(self, self.adblock_json());
-      }
-      "adblock_options" => {
-        let dir = crx::extensions_dir().join(UBO_LITE_ID);
-        let page = crx::manifest_info(&dir)
-          .and_then(|i| i.0["options_page"].as_str().or(i.0["options_ui"]["page"].as_str()).map(String::from))
-          .unwrap_or_else(|| "dashboard.html".into());
-        if self.adblock_installed {
-          self.close_popup();
-          self.new_tab(&format!("chrome-extension://{}/{}", UBO_LITE_ID, page.trim_start_matches('/')), false, true);
-        } else {
-          self.toast("uBlock Origin Lite n'est pas encore installé.");
-        }
       }
       "pw_export" => reply(self, json!(self.passwords.export_csv())),
       "pw_import" => {
@@ -2967,17 +3083,11 @@ impl App {
         });
       }
       // -------- Téléchargements
-      "dl_open" | "dl_folder" => {
-        let id = m["id"].as_u64().unwrap_or(0);
-        if let Some(d) = self.downloads.items.iter().find(|d| d.id == id) {
-          let p = PathBuf::from(&d.path);
-          let _ = if cmd == "dl_open" { open::that_detached(&p) } else { open::that_detached(p.parent().unwrap_or(&p)) };
-        }
+      "dl_open" | "dl_folder" | "dl_pause" | "dl_resume" | "dl_cancel" | "dl_retry" | "shelf_hide" | "shelf_close" | "shelf_ready" => {
+        self.download_cmd(&cmd, m["id"].as_u64().unwrap_or(0));
       }
       "dl_remove" => {
-        let id = m["id"].as_u64().unwrap_or(0);
-        self.downloads.items.retain(|d| d.id != id);
-        self.downloads.save();
+        self.download_remove(m["id"].as_u64().unwrap_or(0));
         reply(self, json!(true));
       }
       // -------- Extensions
@@ -2996,30 +3106,25 @@ impl App {
       }
       "ext_load_unpacked" => {
         let path = PathBuf::from(m["path"].as_str().unwrap_or("").trim().trim_matches('"'));
-        if !path.join("manifest.json").exists() {
-          reply(self, json!({"ok": false, "error": "Dossier invalide (manifest.json introuvable)"}));
-          return;
-        }
-        let name = crx::manifest_info(&path).map(|i| i.1).unwrap_or_default();
-        // Copie dans le dossier des extensions pour pouvoir l'épingler/afficher.
-        let dest = crx::extensions_dir().join(format!("local-{}", store::now_ms()));
-        if copy_dir(&path, &dest).is_ok() {
-          self.install_extension_dir(dest, name, false);
-          reply(self, json!({"ok": true}));
-        } else {
-          reply(self, json!({"ok": false, "error": "Copie impossible"}));
-        }
+        let r = self.load_unpacked(&path);
+        reply(self, r);
+      }
+      "ext_pick_unpacked" => self.pick_unpacked(src, req.clone()),
+      "ext_reload" => {
+        let id = m["id"].as_str().unwrap_or("").to_string();
+        let r = self.reload_unpacked(&id);
+        reply(self, r);
+      }
+      "ext_move" => {
+        let id = m["id"].as_str().unwrap_or("");
+        store::move_before(&mut self.settings.pinned_extensions, id, m["before"].as_str().unwrap_or(""));
+        self.settings.save();
+        self.push_state();
       }
       "ext_remove" => {
         let id = m["id"].as_str().unwrap_or("").to_string();
         journal::log("extension", &format!("suppression : {}", id));
         self.settings.pinned_extensions.retain(|x| x != &id);
-        if id == UBO_LITE_ID {
-          // Sinon il serait réinstallé au prochain démarrage.
-          self.settings.adblock = false;
-          self.adblock_installed = false;
-          self.push_adblock();
-        }
         self.settings.save();
         // Ferme les pages de l'extension (options…) : WebView2 les remplacerait par une page vide.
         let prefix = format!("chrome-extension://{}/", id);
@@ -3035,8 +3140,7 @@ impl App {
           let p = self.proxy.clone();
           let idc = id.clone();
           win::remove_extension(self.any_view(), id, move |name| {
-            let dir = if crx::is_valid_id(&idc) { Some(crx::extensions_dir().join(&idc)) } else { None };
-            if let Some(d) = dir.or_else(|| name.and_then(|n| crx::ext_dir(&idc, &n))) {
+            if let Some(d) = crx::ext_dir(&idc, name.as_deref().unwrap_or("")) {
               let _ = std::fs::remove_dir_all(d);
             }
             let _ = p.send_event(UserEvent::Toast("Extension supprimée".into()));
@@ -3051,11 +3155,6 @@ impl App {
         {
           let id = m["id"].as_str().unwrap_or("").to_string();
           let on = m["enabled"].as_bool().unwrap_or(true);
-          if id == UBO_LITE_ID && self.settings.adblock != on {
-            self.settings.adblock = on;
-            self.settings.save();
-            self.push_adblock();
-          }
           if let Some(m) = &mut self.ext_state {
             m.insert(id.clone(), on);
           }
@@ -3083,6 +3182,9 @@ impl App {
         }
         self.settings.save();
         self.push_state();
+        for t in self.tabs.iter().filter(|t| is_internal(&t.url)) {
+          self.send(Src::Tab(t.id), json!({"type": "ext_changed"}));
+        }
         reply(self, json!(true));
       }
       "ext_options" => {
@@ -3501,21 +3603,6 @@ fn merge(a: &mut Value, b: &Value) {
   }
 }
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
-  std::fs::create_dir_all(to)?;
-  for e in std::fs::read_dir(from)? {
-    let e = e?;
-    let p = e.path();
-    let d = to.join(e.file_name());
-    if e.file_type()?.is_dir() {
-      copy_dir(&p, &d)?;
-    } else {
-      std::fs::copy(&p, &d)?;
-    }
-  }
-  Ok(())
-}
-
 fn main() {
   let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
   if instance::forward(&store::data_dir(), &args) {
@@ -3598,6 +3685,11 @@ fn main() {
     history: History::load(),
     passwords: Passwords::load(),
     downloads: Downloads::load(),
+    shelf: Default::default(),
+    failed: HashMap::new(),
+    #[cfg(windows)]
+    adopt_env: None,
+    ext_dirs: HashMap::new(),
     tab_groups,
     sessions,
     crash_restore,
@@ -3623,11 +3715,7 @@ fn main() {
     protocol_registered: true,
     updater: update::Updater::new(auto_update),
     update_announced: String::new(),
-    adblock_installed: false,
-    adblock_busy: false,
-    adblock_error: String::new(),
     ui_scale: 1.0,
-    adblock_verify: false,
     unlocked_until: None,
     unlock_pending: false,
     ext_state: None,
@@ -3643,8 +3731,9 @@ fn main() {
   }
   let n = app.update_notifier();
   app.updater.start(n);
+  shield::init(app.settings.adblock);
   // Téléchargements interrompus lors de la dernière session
-  for d in app.downloads.items.iter_mut().filter(|d| d.state == "progress") {
+  for d in app.downloads.items.iter_mut().filter(|d| d.state == "progress" || d.state == "paused") {
     d.state = "failed".into();
   }
 
@@ -3694,7 +3783,8 @@ fn main() {
   }
   app.layout();
   // Bloqueur de pubs : installation / (dés)activation en arrière-plan.
-  app.adblock_sync();
+  #[cfg(windows)]
+  app.retire_ubo();
   // État (activé / désactivé) des extensions pour la barre d'outils.
   app.refresh_extensions(None);
 
@@ -3716,6 +3806,13 @@ fn main() {
 
     watchdog::beat();
     app.memory_tick();
+    // Progression et vitesse : réveil régulier seulement pendant un téléchargement.
+    if app.downloads_tick() {
+      let soon = Instant::now() + Duration::from_millis(500);
+      if !matches!(*control_flow, ControlFlow::WaitUntil(t) if t < soon) {
+        *control_flow = ControlFlow::WaitUntil(soon);
+      }
+    }
     // Contrôlé à chaque événement : une page bavarde repoussait sans cesse la minuterie.
     if app.history_dirty && app.last_save.elapsed() > Duration::from_secs(8) {
       app.history.save();
@@ -3798,7 +3895,18 @@ fn main() {
         UserEvent::Ipc { src, uri, body } => app.on_ipc(src, uri, body),
         UserEvent::Unlocked { ok, src, uri, body } => app.on_unlocked(ok, src, uri, body),
         UserEvent::Imported { src, req, data } => app.on_imported(src, req, data),
+        UserEvent::PageError { tab, failure } => {
+            if let Some(wv) = app.tab(tab).and_then(|t| t.wv.as_ref()) {
+              let page = internal(&errpage::query(&failure));
+              let _ = wv.evaluate_script(&format!("location.replace({})", Value::String(page)));
+              app.failed.insert(tab, failure.url);
+            }
+        }
         UserEvent::PageLoad { tab, started, url } => {
+          // Page d'erreur : la barre d'adresse garde l'adresse demandée, sans entrée d'historique.
+          let shown = errpage::original(&url).filter(|o| app.failed.get(&tab) == Some(o));
+          let is_error = shown.is_some();
+          let url = shown.unwrap_or(url);
           let mut record = None;
           let mut grouped = false;
           if let Some(t) = app.tab_mut(tab) {
@@ -3816,7 +3924,7 @@ fn main() {
               }
               t.url = url.clone();
             }
-            if !started && !t.private {
+            if !started && !t.private && !is_error {
               record = Some((t.url.clone(), t.title.clone()));
             }
           }
@@ -3861,12 +3969,9 @@ fn main() {
         UserEvent::NewWindow { tab, url } => {
           app.new_tab(&url, app.tab(tab).map(|t| t.private).unwrap_or(false), true);
         }
-        UserEvent::DownloadStart { tab, url, path } => {
-          if app.tab(tab).map(|t| t.private).unwrap_or(false) {
-            app.toast(&format!("Téléchargement : {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
-          } else {
-            app.on_download_start(url, path);
-          }
+        UserEvent::DownloadStart { tab, url, path, op } => {
+          let private = app.tab(tab).map(|t| t.private).unwrap_or(false);
+          app.on_download_start(url, path, private, op);
         }
         UserEvent::DownloadDone { url, path, ok } => app.on_download_done(url, path, ok),
         UserEvent::LiveFrame(bytes) => {
@@ -3932,7 +4037,12 @@ fn main() {
           // Met à jour le cache de l'état réel (icônes épinglées, fiches du Web Store).
           let state: HashMap<String, bool> =
             list.iter().filter_map(|e| Some((e["id"].as_str()?.to_string(), e["enabled"].as_bool().unwrap_or(true)))).collect();
-          if app.ext_state.as_ref() != Some(&state) {
+          let dirs: HashMap<String, PathBuf> = list
+            .iter()
+            .filter_map(|e| Some((e["id"].as_str()?.to_string(), crx::extensions_dir().join(e["dir"].as_str()?))))
+            .collect();
+          if app.ext_state.as_ref() != Some(&state) || app.ext_dirs != dirs {
+            app.ext_dirs = dirs;
             app.ext_state = Some(state);
             app.push_state();
             app.push_cws_state();
@@ -3941,6 +4051,22 @@ fn main() {
             app.send(src, json!({"type":"reply","req": req, "data": list}));
           }
         }
+        UserEvent::Unpacked { src, req, path } => {
+          let data = match path {
+            Some(p) => app.load_unpacked(&p),
+            None => json!({"cancelled": true}),
+          };
+          app.send(src, json!({"type":"reply","req": req, "data": data}));
+        }
+        #[cfg(windows)]
+        UserEvent::WindowRequest { tab, url, key } => app.open_requested_window(tab, url, key),
+        UserEvent::WindowClose { tab } => {
+          if app.tab(tab).is_some() {
+            app.close_tab_keep(tab);
+          }
+        }
+        #[cfg(not(windows))]
+        UserEvent::WindowRequest { .. } => {}
         UserEvent::Reply { src, req, data } => app.send(src, json!({"type":"reply","req": req, "data": data})),
         UserEvent::ProcessFailed { src, kind } => app.on_process_failed(src, kind),
         UserEvent::HtmlFullscreen { tab, on } => {
@@ -3964,14 +4090,6 @@ fn main() {
         }
         UserEvent::Translate { tab, url, text } => app.translate(tab, url, text, None),
         UserEvent::Update(s) => app.on_update(s),
-        #[cfg(windows)]
-        UserEvent::AdblockState { installed, enabled } => app.on_adblock_state(installed, enabled),
-        #[cfg(windows)]
-        UserEvent::AdblockDownloaded(r) => app.on_adblock_downloaded(r),
-        #[cfg(windows)]
-        UserEvent::AdblockAdded(r) => app.on_adblock_added(r),
-        #[cfg(not(windows))]
-        UserEvent::AdblockState { .. } | UserEvent::AdblockDownloaded(_) | UserEvent::AdblockAdded(_) => {}
       },
       _ => {}
     }

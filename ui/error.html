@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html data-theme="dark"><head><meta charset="utf-8"><title>Page inaccessible</title>
+<style>
+/*COMMON_CSS*/
+html,body{min-height:100%}
+body{display:flex;justify-content:center;align-items:flex-start;padding:min(9vh,72px) 20px 32px;font-size:14px;line-height:1.55}
+main{width:100%;max-width:640px;display:flex;flex-direction:column;gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:28px}
+.badge{width:56px;height:56px;border-radius:50% 50% 50% 14px;display:flex;align-items:center;justify-content:center;background:var(--tonal);color:var(--accent);margin-bottom:18px}
+.cert .badge{color:var(--danger);background:color-mix(in srgb,var(--danger) 18%,transparent)}
+h1{margin:0 0 8px;font-size:24px;line-height:1.25;font-weight:650}
+p{margin:0}
+#host{margin:0 0 12px;color:var(--accent);font-weight:600;overflow-wrap:anywhere;user-select:text}
+#tips{margin:14px 0 0;padding-left:20px;color:var(--muted)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+#code{margin-top:18px;font:11px Consolas,ui-monospace,monospace;color:var(--muted);opacity:.8;letter-spacing:.04em}
+#back-online{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 20px;border-radius:16px;background:var(--tonal)}
+#game{padding:16px}
+.hud{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:8px}
+.hud b{color:var(--text)}
+canvas{display:block;width:100%;height:auto;aspect-ratio:600/170;touch-action:none;cursor:pointer;border-radius:12px;background:var(--soft);outline-offset:2px}
+canvas:focus-visible{outline:2px solid var(--accent)}
+#msg{margin-top:10px;text-align:center;font-weight:600;min-height:1.55em}
+.help{text-align:center;font-size:12px;color:var(--muted)}
+</style></head>
+<body class="glass-page">
+<main>
+  <section class="card" id="error">
+    <div class="badge" id="badge"></div>
+    <h1 id="title"></h1>
+    <p id="host" data-noi18n></p>
+    <p id="text"></p>
+    <ul id="tips"></ul>
+    <div class="actions">
+      <button type="button" class="btn primary" id="retry" hidden>Réessayer</button>
+      <button type="button" class="btn" id="back" hidden>Page précédente</button>
+    </div>
+    <p id="code" data-noi18n></p>
+  </section>
+  <div id="back-online" role="status" hidden>
+    <b>La connexion est revenue.</b>
+    <button type="button" class="btn primary" id="retry2" hidden>Réessayer</button>
+  </div>
+  <section class="card" id="game" hidden>
+    <div class="hud"><b>Course en orbite</b><span><span>Score</span> <b id="score" data-noi18n>0</b> · <span>Record</span> <b id="best" data-noi18n>0</b></span></div>
+    <canvas id="cv" width="600" height="170" tabindex="0" role="img" aria-label="Jeu : un petit robot-satellite évite des obstacles"></canvas>
+    <div id="msg" role="status"></div>
+    <div class="help">Espace, Haut ou clic pour sauter · Bas pour se baisser</div>
+  </section>
+</main>
+<script>
+/*COMMON_JS*/
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let url = params.get('u') || '';
+try { if (!['http:', 'https:', 'file:'].includes(new URL(url).protocol)) url = ''; } catch (e) { url = ''; }
+const status = (params.get('s') || '').slice(0, 80);
+let kind = params.get('k') || 'generic';
+
+const PAGES = {
+  offline: ['cloud-off', 'Vous êtes hors ligne', 'Votre ordinateur n’est pas connecté à Internet.',
+    ['Vérifiez le câble réseau ou le Wi-Fi.', 'Redémarrez votre box ou votre routeur.', 'Désactivez le mode Avion.']],
+  dns: ['search', 'Site introuvable', 'L’adresse de ce serveur n’a pas pu être trouvée.',
+    ['Vérifiez l’orthographe de l’adresse.', 'Vérifiez votre connexion Internet.', 'Essayez de nouveau dans quelques instants.']],
+  refused: ['stop', 'Connexion impossible', 'Le serveur a refusé la connexion ou ne répond pas.',
+    ['Le site est peut-être momentanément arrêté.', 'Vérifiez votre pare-feu, votre proxy ou votre VPN.']],
+  timeout: ['clock', 'Le site met trop de temps à répondre', 'La connexion a expiré avant la réponse du serveur.',
+    ['Essayez de nouveau dans quelques instants.', 'Vérifiez votre connexion Internet.']],
+  cert: ['shield-off', 'Connexion non sécurisée', 'Le certificat de ce site n’est pas valide. RustNav a bloqué la page pour protéger vos informations.',
+    ['N’entrez ni mot de passe ni numéro de carte sur ce site.', 'Vérifiez la date et l’heure de votre ordinateur.', 'Sur un Wi-Fi public, ouvrez d’abord le portail de connexion.']],
+  http: ['warning', 'La page ne peut pas être affichée', 'Le serveur a répondu par une erreur, sans contenu à afficher.',
+    ['Vérifiez l’adresse de la page.', 'Essayez de nouveau dans quelques instants.']],
+  generic: ['warning', 'Impossible d’afficher la page', 'Le chargement de la page a échoué.',
+    ['Vérifiez votre connexion Internet.', 'Essayez de nouveau dans quelques instants.']],
+};
+const game = kind === 'game';
+if (!game) {
+  if (!Object.prototype.hasOwnProperty.call(PAGES, kind)) kind = 'generic';
+  // Sans réseau, le moteur signale souvent un échec DNS ou inconnu : le vrai problème est la connexion.
+  if ((kind === 'dns' || kind === 'generic') && !navigator.onLine) kind = 'offline';
+}
+
+function retry() {
+  if (!url) return;
+  // Une page interne ne peut pas naviguer elle-même vers un fichier local.
+  if (url.toLowerCase().startsWith('file:')) rn.post({ cmd: 'open_url', url, new_tab: false });
+  else location.replace(url);
+}
+
+if (game) {
+  document.title = 'Course en orbite';
+  $('error').hidden = true;
+} else {
+  const [icon, title, text, tips] = PAGES[kind];
+  document.title = title;
+  $('error').classList.toggle('cert', kind === 'cert');
+  $('badge').innerHTML = rn.icon(icon, 28);
+  $('title').textContent = title;
+  $('text').textContent = text;
+  tips.forEach((t) => { const li = document.createElement('li'); li.textContent = t; $('tips').appendChild(li); });
+  let host = url;
+  try { host = new URL(url).host || url; } catch (e) {}
+  $('host').textContent = host;
+  $('host').title = url;
+  $('host').hidden = !host;
+  $('code').textContent = status ? (kind === 'http' ? 'HTTP ' + status : status) : '';
+  $('retry').hidden = $('retry2').hidden = !url;
+  $('retry').onclick = $('retry2').onclick = retry;
+  $('back').hidden = history.length < 2;
+  $('back').onclick = () => history.back();
+  if (kind !== 'cert') {
+    window.addEventListener('online', () => { $('back-online').hidden = false; });
+    window.addEventListener('offline', () => { $('back-online').hidden = true; });
+  }
+}
+
+// ------------------------------------------------------------ Course en orbite
+const runner = (() => {
+  if (!['game', 'offline', 'dns'].includes(kind)) return null;
+  $('game').hidden = false;
+  const W = 600, H = 170, GROUND = 142, X = 60, KEY = 'rnav_runner_best';
+  const cv = $('cv'), g = cv.getContext('2d');
+  let best = 0;
+  try { best = Math.max(0, Math.floor(+localStorage.getItem(KEY)) || 0); } catch (e) {}
+  let mode = 'idle', raf = 0, last = 0, t = 0, dist = 0, speed = 0, y = 0, vy = 0, duck = false, obstacles = [], next = 0, col = {};
+  const score = () => Math.floor(dist / 12);
+  const say = (s) => { $('msg').textContent = s; };
+
+  function colors() {
+    const c = getComputedStyle(document.documentElement);
+    const v = (n) => c.getPropertyValue('--' + n).trim();
+    col = { text: v('text'), muted: v('muted'), accent: v('accent'), danger: v('danger'), card: v('card') };
+  }
+  function resize() {
+    const d = window.devicePixelRatio || 1;
+    const w = Math.round((cv.clientWidth || W) * d);
+    cv.width = w;
+    cv.height = Math.round(w * H / W);
+    draw();
+  }
+  function line(color, width, pts) {
+    g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+    pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b)));
+    g.stroke();
+  }
+  function disc(color, x, cy, r) { g.fillStyle = color; g.beginPath(); g.arc(x, cy, r, 0, 7); g.fill(); }
+  function box(color, x, by, w, h, r) { g.fillStyle = color; g.beginPath(); g.roundRect(x, by, w, h, r); g.fill(); }
+
+  /** Robot-satellite : corps, panneaux solaires, visière, antenne et réacteur. */
+  function hero() {
+    const low = duck && y === 0;
+    const h = low ? 16 : 26;
+    const top = GROUND - 8 - h - y;
+    const step = mode === 'running' && y === 0 ? Math.sin(t * 22) * 2 : 0;
+    // Panneaux
+    [[X - 17, -1], [X + 24, 1]].forEach(([px]) => {
+      box(col.muted, px, top + h / 2 - 5, 17, low ? 7 : 11, 2);
+      line(col.card, 1, [[px + 6, top + h / 2 - 5], [px + 6, top + h / 2 + (low ? 2 : 6)]]);
+      line(col.card, 1, [[px + 11, top + h / 2 - 5], [px + 11, top + h / 2 + (low ? 2 : 6)]]);
+    });
+    box(col.accent, X, top, 24, h, 9);
+    box(col.card, X + 8, top + 4, 14, low ? 6 : 9, 4);
+    disc(col.text, X + 17, top + (low ? 7 : 8.5), 2.2);
+    if (!low) {
+      line(col.text, 1.5, [[X + 8, top], [X + 4, top - 7]]);
+      disc(col.danger, X + 4, top - 8, 2.6);
+    }
+    // Patins à sustentation
+    disc(col.text, X + 6, GROUND - 5 - y + step, 3);
+    disc(col.text, X + 18, GROUND - 5 - y - step, 3);
+    if (y > 0 && vy > 0) line(col.danger, 3, [[X + 12, GROUND - 5 - y], [X + 12, GROUND + 5 - y]]);
+  }
+
+  /** Obstacles : balise au sol, rocher, sonde volante (à passer en se baissant). */
+  function obstacle(o) {
+    const { x } = o;
+    if (o.type === 'beacon') {
+      line(col.text, 2, [[x, GROUND], [x + o.w / 2, GROUND - o.h], [x + o.w, GROUND]]);
+      line(col.text, 1.5, [[x + o.w * 0.25, GROUND - o.h / 2], [x + o.w * 0.75, GROUND - o.h / 2]]);
+      disc(col.danger, x + o.w / 2, GROUND - o.h, 3.5);
+    } else if (o.type === 'rock') {
+      g.fillStyle = col.muted; g.beginPath();
+      [[0, 0], [0.1, 0.6], [0.35, 1], [0.7, 0.85], [1, 0.4], [0.95, 0]].forEach(([a, b]) => g.lineTo(x + a * o.w, GROUND - b * o.h));
+      g.closePath(); g.fill();
+      disc(col.card, x + o.w * 0.4, GROUND - o.h * 0.55, 2.5);
+      disc(col.card, x + o.w * 0.68, GROUND - o.h * 0.3, 1.8);
+    } else {
+      const top = GROUND - o.y - o.h;
+      box(col.text, x + 10, top + 2, o.w - 10, o.h - 4, 7);
+      disc(col.danger, x + 10, top + o.h / 2, 6);
+      line(col.muted, 2, [[x + o.w, top + 5], [x + o.w + 12, top + 5]]);
+      line(col.muted, 2, [[x + o.w, top + o.h - 5], [x + o.w + 18, top + o.h - 5]]);
+    }
+  }
+
+  function draw() {
+    const k = cv.width / W;
+    g.setTransform(k, 0, 0, k, 0, 0);
+    g.clearRect(0, 0, W, H);
+    for (let i = 0; i < 28; i++) {
+      const sx = (((i * 97) % W) - dist * 0.08) % W;
+      disc(col.muted, sx < 0 ? sx + W : sx, 10 + (i * 53) % 96, i % 5 ? 0.8 : 1.5);
+    }
+    line(col.muted, 1.5, [[0, GROUND], [W, GROUND]]);
+    for (let i = 0; i < 14; i++) {
+      const dx = ((i * 47 - dist) % 658 + 658) % 658 - 29;
+      line(col.muted, 1, [[dx, GROUND + 8 + (i % 3) * 6], [dx + 9, GROUND + 8 + (i % 3) * 6]]);
+    }
+    obstacles.forEach(obstacle);
+    hero();
+  }
+
+  function spawn() {
+    const r = Math.random();
+    if (score() > 120 && r < 0.25) obstacles.push({ type: 'probe', x: W, w: 34, h: 18, y: 25 });
+    else if (r < 0.62) obstacles.push({ type: 'beacon', x: W, w: 18, h: 28 + Math.random() * 16, y: 0 });
+    else obstacles.push({ type: 'rock', x: W, w: 26 + Math.random() * 16, h: 20 + Math.random() * 10, y: 0 });
+    next = speed * (0.75 + Math.random() * 0.7);
+  }
+
+  function hit(o) {
+    const low = duck && y === 0;
+    const bottom = y + 4, top = y + (low ? 24 : 34);
+    return o.x + 3 < X + 22 && o.x + o.w - 3 > X + 2 && o.y + 3 < top && o.y + o.h - 3 > bottom;
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.033, (now - last) / 1000);
+    last = now;
+    t += dt;
+    speed = Math.min(560, 250 + t * 6);
+    dist += speed * dt;
+    if (y > 0 || vy > 0) {
+      vy -= (duck ? 3600 : 1800) * dt;
+      y += vy * dt;
+      if (y <= 0) { y = 0; vy = 0; }
+    }
+    next -= speed * dt;
+    if (next <= 0) spawn();
+    obstacles.forEach((o) => { o.x -= speed * dt; });
+    obstacles = obstacles.filter((o) => o.x + o.w > -20);
+    $('score').textContent = score();
+    draw();
+    if (obstacles.some(hit)) return end();
+    raf = requestAnimationFrame(frame);
+  }
+
+  function run() {
+    mode = 'running';
+    say('');
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+  function end() {
+    mode = 'over';
+    raf = 0;
+    if (score() > best) {
+      best = score();
+      try { localStorage.setItem(KEY, best); } catch (e) {}
+      $('best').textContent = best;
+      say('Nouveau record !');
+    } else say('Perdu ! Appuyez pour rejouer.');
+    endedAt = performance.now();
+  }
+  let endedAt = 0;
+  function pause() {
+    if (mode !== 'running') return;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    duck = false;
+    mode = 'paused';
+    say('En pause. Appuyez pour reprendre.');
+  }
+  function jump() {
+    if (mode === 'running') { if (y === 0) vy = 560; return; }
+    if (mode === 'paused') return run();
+    // Court délai : un saut tardif ne relance pas aussitôt la partie perdue.
+    if (mode === 'over' && performance.now() - endedAt < 400) return;
+    t = 0; dist = 0; y = 0; vy = 0; duck = false; obstacles = []; speed = 250; next = 320;
+    $('score').textContent = '0';
+    run();
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || (e.target.closest && e.target.closest('button'))) return;
+    if (e.code === 'Space' || e.key === 'ArrowUp') { e.preventDefault(); if (!e.repeat) jump(); }
+    else if (e.key === 'ArrowDown' && mode === 'running') { e.preventDefault(); duck = true; }
+  });
+  document.addEventListener('keyup', (e) => { if (e.key === 'ArrowDown') duck = false; });
+  cv.addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); cv.focus(); jump(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  window.addEventListener('blur', () => { duck = false; });
+  window.addEventListener('resize', resize);
+
+  $('best').textContent = best;
+  say('Appuyez sur Espace ou cliquez pour jouer.');
+  colors();
+  resize();
+  return { repaint() { colors(); draw(); } };
+})();
+
+rn.onTheme = () => { if (runner) runner.repaint(); };
+rn.handlers.theme = (m) => { if (m.theme) rn.theme(m.theme); if (m.glass) rn.glass(m.glass); };
+rn.call('get', { what: 'newtab' }).then((c) => {
+  if (!c) return;
+  if (c.theme) rn.theme(c.theme);
+  if (c.glass) rn.glass(c.glass);
+});
+</script>
+</body></html>

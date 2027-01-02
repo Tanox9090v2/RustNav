@@ -61,8 +61,9 @@ input,select{width:100%}
 .ext img{width:18px;height:18px}
 .ext .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .pin{width:28px;height:28px;border-radius:50%;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
-.pin.on{color:var(--accent)}
 .pin:hover{background:var(--hover)}
+.pin.on,.pin.on:hover{background:var(--accent);color:var(--accent-text)}
+.pin.on svg{fill:currentColor}
 .tree{border:1px solid var(--border);border-radius:8px;background:var(--input);max-height:150px;overflow:auto;padding:4px 0}
 .tree .node{display:flex;align-items:center;gap:8px;height:28px;padding-right:10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tree .node:hover{background:var(--hover)}
@@ -518,12 +519,13 @@ const R = {
     exts.forEach((e) => {
       const r = document.createElement('div');
       r.className = 'ext';
-      r.innerHTML = (e.icon ? '<img>' : '<span class="muted" style="display:flex">' + ic('puzzle', 18) + '</span>') + '<span class="n"></span><button class="pin" title="Épingler">' + ic('pin', 16) + '</button>';
+      r.innerHTML = (e.icon ? '<img>' : '<span class="muted" style="display:flex">' + ic('puzzle', 18) + '</span>') + '<span class="n"></span><button class="pin">' + ic('pin', 16) + '</button>';
       if (e.icon) r.querySelector('img').src = e.icon;
       r.querySelector('.n').textContent = e.name + (e.enabled ? '' : ' (désactivée)');
       const pin = r.querySelector('.pin');
-      pin.classList.toggle('on', pinned.includes(e.id));
-      pin.onclick = async () => { const on = !pin.classList.contains('on'); await rn.call('ext_pin', { id: e.id, pin: on }); pin.classList.toggle('on', on); };
+      const setPin = (on) => { pin.classList.toggle('on', on); pin.title = on ? 'Détacher de la barre d\'outils' : 'Épingler à la barre d\'outils'; };
+      setPin(pinned.includes(e.id));
+      pin.onclick = async () => { const on = !pin.classList.contains('on'); await rn.call('ext_pin', { id: e.id, pin: on }); setPin(on); };
       r.querySelector('.n').onclick = () => {
         // Désactivée : sa pop-up serait bloquée par WebView2 (ERR_BLOCKED_BY_CLIENT).
         if (!e.enabled) rn.post({ cmd: 'open_internal', page: 'extensions' });
@@ -535,6 +537,27 @@ const R = {
     l.appendChild(sep());
     l.appendChild(item('store', 'Chrome Web Store', '', P({ cmd: 'open_url', url: 'https://chromewebstore.google.com/', new_tab: true })));
     l.appendChild(item('settings', 'Gérer les extensions', '', P({ cmd: 'open_internal', page: 'extensions' })));
+  },
+  async extctx(d) {
+    const e = ((await rn.call('get', { what: 'extensions' })) || []).find((x) => x.id === d.id) || {};
+    const act = (cmd, o) => () => { rn.call(cmd, Object.assign({ id: d.id }, o)); close(); };
+    const h = document.createElement('div');
+    h.className = 'pad'; h.style.paddingBottom = '6px'; h.setAttribute('data-noi18n', ''); h.innerHTML = '<b></b>';
+    h.firstChild.textContent = d.name;
+    let sure = false;
+    const rm = item('trash', 'Supprimer de RustNav', '', () => {
+      if (sure) return act('ext_remove')();
+      sure = true; rm.querySelector('.t').textContent = 'Confirmer la suppression';
+    });
+    root.appendChild(h);
+    root.appendChild(list([
+      item('pin', 'Détacher de la barre d\'outils', '', act('ext_pin', { pin: false })),
+      e.options && item('settings', 'Options', '', () => { rn.post({ cmd: 'ext_options', id: d.id, page: e.options }); close(); }),
+      item('power', 'Désactiver', '', act('ext_enable', { enabled: false })),
+      rm,
+      sep(),
+      item('puzzle', 'Gérer les extensions', '', P({ cmd: 'open_internal', page: 'extensions' })),
+    ]));
   },
   aimenu(d) {
     const sub = d.model ? ((d.provider ? d.provider + ' · ' : '') + d.model) : 'Capture automatique de la page';

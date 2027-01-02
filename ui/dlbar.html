@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html data-theme="dark"><head><meta charset="utf-8"><title>Téléchargements</title>
+<style>
+/*COMMON_CSS*/
+html,body{height:100%;margin:0;overflow:hidden;user-select:none;background:var(--toolbar)}
+body{display:flex;align-items:center;gap:6px;padding:0 8px;box-sizing:border-box;border-top:1px solid var(--line)}
+#items{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#items::-webkit-scrollbar{display:none}
+.dl{flex:none;width:300px;height:44px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 4px 0 6px;border:1px solid var(--line);border-radius:6px;background:linear-gradient(to bottom,color-mix(in srgb,var(--text) 9%,transparent),color-mix(in srgb,var(--text) 2%,transparent))}
+.dl:hover{border-color:color-mix(in srgb,var(--text) 30%,transparent)}
+.ring{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:conic-gradient(var(--accent) calc(var(--p,0)*1%),var(--line) 0)}
+.ring i{width:26px;height:26px;border-radius:50%;background:var(--toolbar);display:flex;align-items:center;justify-content:center}
+.ring.unknown{animation:turn 1s linear infinite;--p:25}
+.ring.unknown i{animation:turn 1s linear infinite reverse}
+@keyframes turn{to{transform:rotate(360deg)}}
+.done .ring,.bad .ring{background:none}
+.bad .ring{color:var(--muted)}
+.tx{flex:1;min-width:0;line-height:1.35}
+.nm,.st{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm{font-size:12px;font-weight:600}
+.st{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.done .tx{cursor:pointer}
+.bad .nm{text-decoration:line-through}
+.bt{display:flex;flex:none}
+.dl .icon-btn{width:26px;height:26px;flex:none}
+#all{flex:none;border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+#close{flex:none;width:28px;height:28px}
+</style></head>
+<body>
+<div id="items"></div>
+<button id="all">Tout afficher</button>
+<button class="icon-btn" id="close" title="Fermer la barre"></button>
+<script>
+/*COMMON_JS*/
+const box = document.getElementById('items');
+const nodes = new Map();
+const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+function size(n) {
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return (i && n < 100 ? n.toFixed(1).replace('.', ',') : Math.round(n)) + ' ' + units[i];
+}
+function left(s) {
+  s = Math.max(1, Math.round(s));
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  return Math.floor(s / 3600) + ' h ' + Math.floor(s / 60 % 60) + ' min';
+}
+function status(d) {
+  const of = d.total ? size(d.received) + ' / ' + size(d.total) : size(d.received);
+  if (d.state === 'done') return d.received ? size(d.received) : 'Terminé';
+  if (d.state === 'paused') return 'En pause · ' + of;
+  if (d.state === 'failed') return 'Échec';
+  if (d.state === 'canceled') return 'Annulé';
+  if (!d.control) return 'En cours…';
+  return size(d.speed) + '/s · ' + of + (d.total > d.received && d.speed ? ' · ' + left((d.total - d.received) / d.speed) : '');
+}
+function button(icon, title, cmd, id) {
+  const b = document.createElement('button');
+  b.className = 'icon-btn'; b.title = title; b.innerHTML = rn.icon(icon, 14);
+  b.onclick = () => rn.post({ cmd, id });
+  return b;
+}
+function make(d) {
+  const el = document.createElement('div');
+  el.innerHTML = '<div class="ring"><i></i></div><div class="tx"><div class="nm" data-noi18n></div><div class="st"></div></div><span class="bt"></span>';
+  el.querySelector('.tx').onclick = () => { if (el.dataset.state === 'done') rn.post({ cmd: 'dl_open', id: d.id }); };
+  return el;
+}
+function update(el, d) {
+  const running = d.state === 'progress' || d.state === 'paused';
+  el.className = 'dl' + (d.state === 'done' ? ' done' : running ? '' : ' bad');
+  const ring = el.querySelector('.ring');
+  ring.classList.toggle('unknown', d.state === 'progress' && !d.total);
+  ring.style.setProperty('--p', d.total ? Math.min(100, d.received * 100 / d.total) : 0);
+  const nm = el.querySelector('.nm');
+  nm.textContent = d.name;
+  nm.title = d.name + '\n' + d.url;
+  el.querySelector('.st').textContent = status(d);
+  if (el.dataset.state === d.state) return;
+  el.dataset.state = d.state;
+  el.querySelector('.ring i').innerHTML = rn.icon(d.state === 'done' ? 'file' : running ? 'download' : 'warning', 16);
+  const bt = el.querySelector('.bt');
+  bt.innerHTML = '';
+  if (running && d.control) {
+    bt.appendChild(d.state === 'paused' ? button('play', 'Reprendre', 'dl_resume', d.id) : button('pause', 'Suspendre', 'dl_pause', d.id));
+    bt.appendChild(button('stop', 'Annuler le téléchargement', 'dl_cancel', d.id));
+  } else if (d.state === 'done') {
+    bt.appendChild(button('folder-open', 'Afficher dans le dossier', 'dl_folder', d.id));
+  } else if (!running) {
+    bt.appendChild(button('reload', 'Réessayer', 'dl_retry', d.id));
+  }
+  if (!running) bt.appendChild(button('x', 'Retirer', 'shelf_hide', d.id));
+}
+rn.handlers.shelf = (m) => {
+  if (m.theme) rn.theme(m.theme);
+  if (m.glass) rn.glass(m.glass);
+  const seen = new Set(m.items.map((d) => d.id));
+  nodes.forEach((el, id) => { if (!seen.has(id)) { el.remove(); nodes.delete(id); } });
+  // Mise à jour sur place : les boutons restent cliquables pendant la progression.
+  m.items.forEach((d, i) => {
+    let el = nodes.get(d.id);
+    if (!el) nodes.set(d.id, (el = make(d)));
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    update(el, d);
+  });
+};
+document.getElementById('close').innerHTML = rn.icon('x', 16);
+document.getElementById('close').onclick = () => rn.post({ cmd: 'shelf_close' });
+document.getElementById('all').onclick = () => rn.post({ cmd: 'open_internal', page: 'downloads' });
+box.addEventListener('wheel', (e) => { box.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
+window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+rn.post({ cmd: 'shelf_ready' });
+</script>
+</body></html>

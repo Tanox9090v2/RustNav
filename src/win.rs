@@ -1,7 +1,7 @@
 //! Fonctions spécifiques Windows / WebView2 : capture d'écran, extensions Chrome et sélecteur de fichiers natif.
 use webview2_com::{
   take_pwstr, BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
-  CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::*,
+  CapturePreviewCompletedHandler, DownloadStartingEventHandler, NewWindowRequestedEventHandler, WindowCloseRequestedEventHandler, Microsoft::Web::WebView2::Win32::*,
   ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
 };
 use windows::core::{Interface, BOOL, HRESULT, HSTRING, PCWSTR, PWSTR};
@@ -18,7 +18,7 @@ use windows::Win32::UI::Controls::Dialogs::{
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
   FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FILEMUSTEXIST,
-  FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, SIGDN_FILESYSPATH,
+  FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -37,6 +37,190 @@ fn read_stream(stream: &IStream) -> Vec<u8> {
     let _ = stream.Read(buf.as_mut_ptr() as _, size as u32, Some(&mut read));
     buf.truncate(read as usize);
     buf
+  }
+}
+
+/// Téléchargements en cours (objets COM : thread de l'interface uniquement).
+struct Dl {
+  path: String,
+  op: ICoreWebView2DownloadOperation,
+}
+thread_local! {
+  static DOWNLOADS: std::cell::RefCell<(u64, std::collections::HashMap<u64, Dl>)> = Default::default();
+}
+
+/// À appeler après la construction de la WebView : le chemin final est déjà choisi par wry.
+pub fn on_download(wv: &WebView, mut cb: impl FnMut(u64, String, std::path::PathBuf) + 'static) {
+  let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+    let Some(args) = args else { return Ok(()) };
+    unsafe {
+      let mut cancel = BOOL(0);
+      args.Cancel(&mut cancel)?;
+      if cancel.as_bool() {
+        return Ok(());
+      }
+      let op = args.DownloadOperation()?;
+      let mut uri = PWSTR::null();
+      op.Uri(&mut uri)?;
+      let mut p = PWSTR::null();
+      args.ResultFilePath(&mut p)?;
+      let first = std::path::PathBuf::from(take_pwstr(p));
+      // Deux téléchargements simultanés du même nom : le premier fichier n'existe pas encore.
+      let taken = |p: &std::path::Path| DOWNLOADS.with(|d| d.borrow().1.values().any(|x| std::path::Path::new(&x.path) == p));
+      let mut path = first.clone();
+      let mut n = 1;
+      while taken(&path) || (n > 1 && path.exists()) {
+        let stem = first.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let ext = first.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        path = first.with_file_name(format!("{stem} ({n}){ext}"));
+        n += 1;
+      }
+      if path != first {
+        args.SetResultFilePath(&HSTRING::from(path.as_os_str()))?;
+      }
+      let key = DOWNLOADS.with(|d| {
+        let mut d = d.borrow_mut();
+        d.0 += 1;
+        let key = d.0;
+        d.1.insert(key, Dl { path: path.to_string_lossy().to_string(), op });
+        key
+      });
+      cb(key, take_pwstr(uri), path);
+    }
+    Ok(())
+  }));
+  unsafe {
+    if let Ok(w) = wv.webview().cast::<ICoreWebView2_4>() {
+      let mut token = Default::default();
+      let _ = w.add_DownloadStarting(&handler, &mut token);
+    }
+  }
+}
+
+fn download_op(key: u64) -> Option<ICoreWebView2DownloadOperation> {
+  DOWNLOADS.with(|d| d.borrow().1.get(&key).map(|x| x.op.clone()))
+}
+
+/// (état, octets reçus, taille totale ou 0 si inconnue)
+pub fn download_info(key: u64) -> Option<(&'static str, u64, u64)> {
+  let op = download_op(key)?;
+  unsafe {
+    let (mut got, mut total) = (0i64, 0i64);
+    let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+    op.BytesReceived(&mut got).ok()?;
+    let _ = op.TotalBytesToReceive(&mut total);
+    op.State(&mut state).ok()?;
+    let state = if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+      "done"
+    } else if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+      "progress"
+    } else {
+      let mut why = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+      let _ = op.InterruptReason(&mut why);
+      if why == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
+        "paused"
+      } else if why == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
+        "canceled"
+      } else {
+        "failed"
+      }
+    };
+    Some((state, got.max(0) as u64, total.max(0) as u64))
+  }
+}
+
+pub fn download_control(key: u64, action: &str) {
+  let Some(op) = download_op(key) else { return };
+  unsafe {
+    let _ = match action {
+      "pause" => op.Pause(),
+      "resume" => op.Resume(),
+      _ => op.Cancel(),
+    };
+  }
+}
+
+pub fn download_forget(key: u64) {
+  DOWNLOADS.with(|d| d.borrow_mut().1.remove(&key));
+}
+
+/// Explorateur ouvert avec le fichier sélectionné.
+pub fn show_in_folder(path: &std::path::Path) {
+  use std::os::windows::process::CommandExt;
+  let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
+}
+
+/// Sélecteur de dossier natif.
+pub fn pick_folder(parent_hwnd: isize, title: &str) -> Option<std::path::PathBuf> {
+  unsafe {
+    let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    let _guard = ComGuard(hr.is_ok());
+    let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+    let opts = dlg.GetOptions().unwrap_or_default();
+    let _ = dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+    let _ = dlg.SetTitle(&HSTRING::from(title));
+    let owner = (parent_hwnd != 0).then(|| HWND(parent_hwnd as *mut core::ffi::c_void));
+    dlg.Show(owner).ok()?;
+    let item = dlg.GetResult().ok()?;
+    let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+    let path = pwstr.to_string().ok();
+    CoTaskMemFree(Some(pwstr.0 as *const core::ffi::c_void));
+    path.map(std::path::PathBuf::from)
+  }
+}
+
+// Fenêtres demandées par une page (window.open), en attente de leur onglet.
+thread_local! {
+  static WINDOWS: std::cell::RefCell<(u64, std::collections::HashMap<u64, (ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2Deferral)>)> = Default::default();
+}
+
+/// Aucune fenêtre Edge : chaque demande est mise en attente puis ouverte en onglet (`adopt_window`).
+pub fn on_new_window(wv: &WebView, mut cb: impl FnMut(u64, String) + 'static) {
+  let handler = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+    let Some(args) = args else { return Ok(()) };
+    unsafe {
+      let mut uri = PWSTR::null();
+      args.Uri(&mut uri)?;
+      args.SetHandled(true)?;
+      let deferral = args.GetDeferral()?;
+      let key = WINDOWS.with(|w| {
+        let mut w = w.borrow_mut();
+        w.0 += 1;
+        let key = w.0;
+        w.1.insert(key, (args, deferral));
+        key
+      });
+      cb(key, take_pwstr(uri));
+    }
+    Ok(())
+  }));
+  unsafe {
+    let mut token = Default::default();
+    let _ = wv.webview().add_NewWindowRequested(&handler, &mut token);
+  }
+}
+
+/// Rattache la fenêtre en attente à `view` (qui garde `window.opener`, pour les connexions) ;
+/// `None` : demande abandonnée.
+pub fn adopt_window(key: u64, view: Option<&WebView>) {
+  let Some((args, deferral)) = WINDOWS.with(|w| w.borrow_mut().1.remove(&key)) else { return };
+  unsafe {
+    if let Some(v) = view {
+      let _ = args.SetNewWindow(&v.webview());
+    }
+    let _ = deferral.Complete();
+  }
+}
+
+/// `window.close()` d'une page ouverte par script.
+pub fn on_close_requested(wv: &WebView, mut cb: impl FnMut() + 'static) {
+  let handler = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+    cb();
+    Ok(())
+  }));
+  unsafe {
+    let mut token = Default::default();
+    let _ = wv.webview().add_WindowCloseRequested(&handler, &mut token);
   }
 }
 
