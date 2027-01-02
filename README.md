@@ -69,3 +69,19 @@ cargo build --release
 ## Licence
 
 [MIT](LICENSE) © 2026 Tanox9090. Projet indépendant, non affilié à Google ; Chrome est une marque de Google LLC.
+
+---
+
+## ☕ Soutenir / Support (Buy Me a Coffee)
+
+[![Buy Me a Coffee — 1€](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-PayPal%201%E2%82%AC-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://paypal.me/LezLez3800/1)
+
+**🇫🇷 Français**  
+Si ce projet vous est utile et que vous souhaitez soutenir mon travail, vous pouvez m'offrir un café via PayPal (1 € par défaut, ou le montant de votre choix) :
+- Offrir un café (1 € par défaut) : [paypal.me/LezLez3800/1](https://paypal.me/LezLez3800/1)
+- Montant libre : [paypal.me/LezLez3800](https://paypal.me/LezLez3800)
+
+**🇬🇧 English**  
+If you find this project useful and would like to support my work, you can buy me a coffee via PayPal (€1 by default, or any amount you choose):
+- Buy me a coffee (€1 default): [paypal.me/LezLez3800/1](https://paypal.me/LezLez3800/1)
+- Custom amount: [paypal.me/LezLez3800](https://paypal.me/LezLez3800)
